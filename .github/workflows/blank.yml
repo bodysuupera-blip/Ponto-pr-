@@ -1,5 +1,5 @@
 
-name: PontoPro - Gerar Build
+name: PontoPro - Gerar APK Android
 
 on:
   push:
@@ -12,16 +12,26 @@ permissions:
 
 jobs:
   build:
+    name: Construir aplicativo Android
     runs-on: ubuntu-latest
 
     steps:
       - name: Baixar projeto
         uses: actions/checkout@v4
 
-      - name: Configurar Node
+      - name: Configurar Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 20
+
+      - name: Configurar Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Configurar Android SDK
+        uses: android-actions/setup-android@v3
 
       - name: Extrair projeto
         run: |
@@ -50,38 +60,59 @@ jobs:
           done
 
           if [ -z "$PROJECT" ]; then
-            echo "Projeto não encontrado."
+            echo "Projeto não encontrado"
             exit 1
           fi
 
           echo "PROJECT_DIR=$PROJECT" >> "$GITHUB_ENV"
-
-      - name: Corrigir declaração TypeScript
-        run: |
-          cd "$PROJECT_DIR"
-          mkdir -p src
-
-          cat > src/vite-env.d.ts <<'EOF'
-          /// <reference types="vite/client" />
-          EOF
-
-          cat src/vite-env.d.ts
 
       - name: Instalar dependências
         run: |
           cd "$PROJECT_DIR"
           npm install
 
-      - name: Gerar build
+      - name: Configurar Capacitor
+        run: |
+          cd "$PROJECT_DIR"
+
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+
+          if [ ! -f capacitor.config.json ] && [ ! -f capacitor.config.ts ]; then
+            cat > capacitor.config.json <<'EOF'
+          {
+            "appId": "com.pontopro.app",
+            "appName": "PontoPro",
+            "webDir": "dist"
+          }
+          EOF
+          fi
+
+      - name: Gerar versão web
         run: |
           cd "$PROJECT_DIR"
           npm run build
 
-      - name: Salvar arquivos
+      - name: Preparar Android
+        run: |
+          cd "$PROJECT_DIR"
+
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+
+          npx cap sync android
+
+      - name: Gerar APK
+        run: |
+          cd "$PROJECT_DIR/android"
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Disponibilizar APK
         uses: actions/upload-artifact@v4
         with:
-          name: PontoPro-Build
-          path: ${{ env.PROJECT_DIR }}/dist/
+          name: PontoPro-APK-Android
+          path: ${{ env.PROJECT_DIR }}/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
           
