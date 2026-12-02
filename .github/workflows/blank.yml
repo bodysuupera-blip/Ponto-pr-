@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Baixar projeto
+      - name: Baixar repositório
         uses: actions/checkout@v4
 
       - name: Configurar Node.js
@@ -24,30 +24,81 @@ jobs:
         with:
           node-version: 20
 
-      - name: Verificar projeto
+      - name: Extrair projeto automaticamente
+        shell: bash
         run: |
-          if [ ! -f package.json ]; then
-            echo "ERRO: package.json não encontrado na raiz."
-            ls -la
+          set -e
+
+          mkdir -p extracted
+
+          for ZIP in \
+            PontoPro-menu-corrigido.zip \
+            PontoPro-novo-projeto.zip \
+            PontoPro-projeto-inicial.zip
+          do
+            if [ -f "$ZIP" ]; then
+              echo "Extraindo $ZIP"
+              DIR="extracted/${ZIP%.zip}"
+              mkdir -p "$DIR"
+              unzip -oq "$ZIP" -d "$DIR"
+            fi
+          done
+
+          echo "Procurando package.json..."
+
+          PROJECT=""
+
+          for ZIP in \
+            PontoPro-menu-corrigido \
+            PontoPro-novo-projeto \
+            PontoPro-projeto-inicial
+          do
+            DIR="extracted/$ZIP"
+
+            if [ -d "$DIR" ]; then
+              FOUND=$(find "$DIR" -name package.json \
+                -not -path '*/node_modules/*' | head -n 1)
+
+              if [ -n "$FOUND" ]; then
+                PROJECT="${FOUND%/package.json}"
+                
+                if [ -f "$PROJECT/src/lib/supabase.ts" ]; then
+                  break
+                fi
+              fi
+            fi
+          done
+
+          if [ -z "$PROJECT" ]; then
+            echo "ERRO: Nenhum projeto com package.json encontrado."
+            find extracted -maxdepth 4 -type f
             exit 1
           fi
 
-      - name: Instalar dependências
-        run: npm install
+          echo "Projeto encontrado: $PROJECT"
+          echo "PROJECT_DIR=$PROJECT" >> "$GITHUB_ENV"
 
-      - name: Corrigir declaração Vite
+      - name: Instalar dependências
         run: |
+          cd "$PROJECT_DIR"
+          npm install
+
+      - name: Corrigir tipos do Vite
+        run: |
+          cd "$PROJECT_DIR"
           mkdir -p src
           echo '<reference types="vite/client" />' > src/vite-env.d.ts
 
-      - name: Gerar build
-        run: npm run build
+      - name: Gerar projeto
+        run: |
+          cd "$PROJECT_DIR"
+          npm run build
 
-      - name: Salvar build
+      - name: Disponibilizar build
         uses: actions/upload-artifact@v4
         with:
           name: PontoPro-Build
-          path: dist/
+          path: ${{ env.PROJECT_DIR }}/dist/
           if-no-files-found: error
           retention-days: 7
           
