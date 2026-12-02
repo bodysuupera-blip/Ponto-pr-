@@ -34,13 +34,9 @@ jobs:
       - name: Extrair projeto PontoPro
         run: |
           unzip -o PontoPro-novo-projeto.zip -d extraido
-
           test -f extraido/PontoPro/package.json
-
           cp -a extraido/PontoPro/. .
-
           echo "Projeto extraído com sucesso!"
-          ls -la
 
       - name: Verificar arquivos
         run: |
@@ -63,6 +59,19 @@ jobs:
 
       - name: Sincronizar Android
         run: npx cap sync android
+
+      - name: Localizar SDK Manager
+        run: |
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager 2>/dev/null | head -n 1)
+
+          if [ -z "$SDKMANAGER" ]; then
+            echo "SDK Manager não encontrado!"
+            find "$ANDROID_HOME" -maxdepth 5 -type f -name sdkmanager
+            exit 1
+          fi
+
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+          echo "SDK Manager encontrado: $SDKMANAGER"
 
       - name: Aceitar licenças Android
         run: yes | sdkmanager --licenses
