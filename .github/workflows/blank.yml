@@ -19,13 +19,20 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
 
       - name: Configurar Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
+
+      - name: Verificar projeto
+        run: |
+          ls -la
+          if [ ! -f package.json ]; then
+            echo "ERRO: package.json não encontrado na raiz."
+            exit 1
+          fi
 
       - name: Instalar dependências
         run: npm install
