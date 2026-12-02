@@ -1,5 +1,5 @@
 
-name: PONTOPRO - GERAR APK
+name: PontoPro - Gerar APK Android
 
 on:
   workflow_dispatch:
@@ -9,91 +9,46 @@ on:
 
 jobs:
   build:
-    name: Compilar PontoPro
     runs-on: ubuntu-latest
 
-    env:
-      ANDROID_HOME: /usr/local/lib/android/sdk
-      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
-
     steps:
-      - name: Baixar repositório
+      - name: Baixar projeto
         uses: actions/checkout@v4
 
       - name: Configurar Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
 
       - name: Configurar Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 21
-
-      - name: Extrair projeto PontoPro
-        run: |
-          unzip -o PontoPro-novo-projeto.zip -d extraido
-          test -f extraido/PontoPro/package.json
-          cp -a extraido/PontoPro/. .
-          echo "Projeto extraído com sucesso!"
-
-      - name: Verificar arquivos
-        run: |
-          test -f package.json
-          test -f index.html
-          test -f capacitor.config.json
-          test -f src/main.tsx
+          java-version: '21'
 
       - name: Instalar dependências
         run: npm install
 
-      - name: Instalar Capacitor Android
-        run: npm install @capacitor/android@^7.4.3
-
-      - name: Compilar aplicação web
+      - name: Gerar versão web
         run: npm run build
 
-      - name: Criar projeto Android
-        run: npx cap add android
-
-      - name: Sincronizar Android
-        run: npx cap sync android
-
-      - name: Localizar SDK Manager
+      - name: Preparar Android
         run: |
-          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager 2>/dev/null | head -n 1)
-
-          if [ -z "$SDKMANAGER" ]; then
-            echo "SDK Manager não encontrado!"
-            find "$ANDROID_HOME" -maxdepth 5 -type f -name sdkmanager
-            exit 1
+          if [ ! -d android ]; then
+            npx cap add android
           fi
+          npx cap sync android
 
-          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
-          echo "SDK Manager encontrado: $SDKMANAGER"
-
-      - name: Aceitar licenças Android
-        run: yes | sdkmanager --licenses
-
-      - name: Instalar ferramentas Android
+      - name: Gerar APK
         run: |
-          sdkmanager --install \
-            "platform-tools" \
-            "platforms;android-35" \
-            "build-tools;35.0.0"
-
-      - name: Compilar APK
-        working-directory: android
-        run: |
+          cd android
           chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace
+          ./gradlew assembleDebug
 
-      - name: Disponibilizar APK
+      - name: Salvar APK
         uses: actions/upload-artifact@v4
         with:
-          name: PontoPro-APK
+          name: PontoPro-APK-Corrigido
           path: android/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 30
           
