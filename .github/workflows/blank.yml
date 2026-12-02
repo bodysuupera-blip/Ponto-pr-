@@ -9,6 +9,7 @@ on:
 
 jobs:
   build:
+    name: Compilar Bufao Android
     runs-on: ubuntu-latest
 
     steps:
