@@ -1,5 +1,5 @@
 
-name: BUFÃO - Gerar APK Android
+name: BUFAO - Gerar APK Android
 
 on:
   workflow_dispatch:
@@ -9,24 +9,25 @@ on:
 
 jobs:
   build:
-    name: Compilar Bufão Android
     runs-on: ubuntu-latest
 
     steps:
       - name: Baixar projeto
         uses: actions/checkout@v4
 
-      - name: Configurar Unity e gerar APK
+      - name: Compilar APK
         uses: game-ci/unity-builder@v4
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         with:
+          projectPath: .
           targetPlatform: Android
-          buildsPath: build
+          unityVersion: 2022.3.62f1
           buildName: Bufao
-          androidAppBundle: false
+          buildsPath: build
+          androidExportType: androidPackage
 
       - name: Publicar APK
         uses: actions/upload-artifact@v4
