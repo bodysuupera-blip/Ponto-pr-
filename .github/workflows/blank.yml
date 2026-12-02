@@ -1,5 +1,5 @@
 
-name: PontoPro - Gerar APK Android
+name: PontoPro - Gerar APK Corrigido
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Baixar projeto
+      - name: Baixar arquivos do GitHub
         uses: actions/checkout@v4
 
       - name: Configurar Node.js
@@ -26,36 +26,37 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Verificar projeto
+      - name: Extrair projeto corrigido
         run: |
-          ls -la
-          if [ ! -f package.json ]; then
-            echo "ERRO: package.json não encontrado na raiz."
-            exit 1
-          fi
+          unzip -o PontoPro-menu-corrigido.zip -d .
+          test -f PontoPro/package.json
 
       - name: Instalar dependências
-        run: npm install
+        working-directory: PontoPro
+        run: |
+          npm install
+          npm install @capacitor/android@^7.4.3
 
       - name: Gerar versão web
+        working-directory: PontoPro
         run: npm run build
 
       - name: Preparar Android
+        working-directory: PontoPro
         run: |
-          if [ ! -d android ]; then
-            npx cap add android
-          fi
+          npx cap add android
           npx cap sync android
 
       - name: Gerar APK
+        working-directory: PontoPro
         run: |
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug
 
-      - name: Salvar APK
+      - name: Disponibilizar APK
         uses: actions/upload-artifact@v4
         with:
           name: PontoPro-APK-Corrigido
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: PontoPro/android/app/build/outputs/apk/debug/app-debug.apk
           
