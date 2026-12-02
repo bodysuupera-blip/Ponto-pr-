@@ -1,62 +1,47 @@
 
-name: PontoPro - Gerar APK Corrigido
+name: PontoPro - Gerar Build
 
 on:
-  workflow_dispatch:
   push:
     branches:
       - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
+    name: Construir PontoPro
     runs-on: ubuntu-latest
 
     steps:
-      - name: Baixar arquivos do GitHub
+      - name: Baixar código
         uses: actions/checkout@v4
 
       - name: Configurar Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
-
-      - name: Configurar Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-
-      - name: Extrair projeto corrigido
-        run: |
-          unzip -o PontoPro-menu-corrigido.zip -d .
-          test -f PontoPro/package.json
+          node-version: 20
+          cache: npm
 
       - name: Instalar dependências
-        working-directory: PontoPro
-        run: |
-          npm install
-          npm install @capacitor/android@^7.4.3
+        run: npm ci
 
-      - name: Gerar versão web
-        working-directory: PontoPro
+      - name: Verificar arquivos do Vite
+        run: |
+          if [ ! -f src/vite-env.d.ts ]; then
+            echo '<reference types="vite/client" />' > src/vite-env.d.ts
+          fi
+
+      - name: Gerar build
         run: npm run build
 
-      - name: Preparar Android
-        working-directory: PontoPro
-        run: |
-          npx cap add android
-          npx cap sync android
-
-      - name: Gerar APK
-        working-directory: PontoPro
-        run: |
-          cd android
-          chmod +x gradlew
-          ./gradlew assembleDebug
-
-      - name: Disponibilizar APK
+      - name: Salvar arquivos gerados
         uses: actions/upload-artifact@v4
         with:
-          name: PontoPro-APK-Corrigido
-          path: PontoPro/android/app/build/outputs/apk/debug/app-debug.apk
+          name: PontoPro-Dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
           
