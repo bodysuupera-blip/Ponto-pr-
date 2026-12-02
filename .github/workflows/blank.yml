@@ -12,56 +12,36 @@ permissions:
 
 jobs:
   build:
-    name: Construir PontoPro
     runs-on: ubuntu-latest
 
     steps:
-      - name: Baixar repositório
+      - name: Baixar projeto
         uses: actions/checkout@v4
 
-      - name: Configurar Node.js
+      - name: Configurar Node
         uses: actions/setup-node@v4
         with:
           node-version: 20
 
-      - name: Extrair projeto automaticamente
-        shell: bash
+      - name: Extrair projeto
         run: |
           set -e
-
           mkdir -p extracted
 
-          for ZIP in \
-            PontoPro-menu-corrigido.zip \
-            PontoPro-novo-projeto.zip \
-            PontoPro-projeto-inicial.zip
-          do
+          for ZIP in PontoPro-menu-corrigido.zip PontoPro-novo-projeto.zip PontoPro-projeto-inicial.zip; do
             if [ -f "$ZIP" ]; then
-              echo "Extraindo $ZIP"
-              DIR="extracted/${ZIP%.zip}"
-              mkdir -p "$DIR"
-              unzip -oq "$ZIP" -d "$DIR"
+              mkdir -p "extracted/${ZIP%.zip}"
+              unzip -oq "$ZIP" -d "extracted/${ZIP%.zip}"
             fi
           done
 
-          echo "Procurando package.json..."
-
           PROJECT=""
 
-          for ZIP in \
-            PontoPro-menu-corrigido \
-            PontoPro-novo-projeto \
-            PontoPro-projeto-inicial
-          do
-            DIR="extracted/$ZIP"
-
+          for DIR in extracted/PontoPro-menu-corrigido extracted/PontoPro-novo-projeto extracted/PontoPro-projeto-inicial; do
             if [ -d "$DIR" ]; then
-              FOUND=$(find "$DIR" -name package.json \
-                -not -path '*/node_modules/*' | head -n 1)
-
+              FOUND=$(find "$DIR" -name package.json -not -path '*/node_modules/*' | head -n 1)
               if [ -n "$FOUND" ]; then
                 PROJECT="${FOUND%/package.json}"
-                
                 if [ -f "$PROJECT/src/lib/supabase.ts" ]; then
                   break
                 fi
@@ -70,31 +50,34 @@ jobs:
           done
 
           if [ -z "$PROJECT" ]; then
-            echo "ERRO: Nenhum projeto com package.json encontrado."
-            find extracted -maxdepth 4 -type f
+            echo "Projeto não encontrado."
             exit 1
           fi
 
-          echo "Projeto encontrado: $PROJECT"
           echo "PROJECT_DIR=$PROJECT" >> "$GITHUB_ENV"
+
+      - name: Corrigir declaração TypeScript
+        run: |
+          cd "$PROJECT_DIR"
+          mkdir -p src
+
+          cat > src/vite-env.d.ts <<'EOF'
+          /// <reference types="vite/client" />
+          EOF
+
+          cat src/vite-env.d.ts
 
       - name: Instalar dependências
         run: |
           cd "$PROJECT_DIR"
           npm install
 
-      - name: Corrigir tipos do Vite
-        run: |
-          cd "$PROJECT_DIR"
-          mkdir -p src
-          echo '<reference types="vite/client" />' > src/vite-env.d.ts
-
-      - name: Gerar projeto
+      - name: Gerar build
         run: |
           cd "$PROJECT_DIR"
           npm run build
 
-      - name: Disponibilizar build
+      - name: Salvar arquivos
         uses: actions/upload-artifact@v4
         with:
           name: PontoPro-Build
