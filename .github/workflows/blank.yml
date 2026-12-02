@@ -27,15 +27,31 @@ jobs:
           distribution: temurin
           java-version: 21
 
+      - name: Extrair projeto PontoPro
+        run: |
+          if [ ! -f PontoPro-novo-projeto.zip ]; then
+            echo "ZIP novo não encontrado!"
+            exit 1
+          fi
+
+          unzip -o PontoPro-novo-projeto.zip -d extraido
+
+          if [ ! -f extraido/PontoPro/package.json ]; then
+            echo "package.json não encontrado dentro do ZIP!"
+            find extraido -maxdepth 3 -type f
+            exit 1
+          fi
+
+          cp -a extraido/PontoPro/. .
+          echo "Projeto extraído com sucesso!"
+          ls -la
+
       - name: Verificar arquivos
         run: |
-          echo "Verificando estrutura do PontoPro..."
-          ls -la
           test -f package.json
           test -f index.html
           test -f capacitor.config.json
           test -f src/main.tsx
-          echo "Arquivos encontrados!"
 
       - name: Instalar dependências
         run: npm install
