@@ -16,31 +16,37 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Baixar código
+      - name: Baixar projeto
         uses: actions/checkout@v4
 
       - name: Configurar Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: npm
+
+      - name: Verificar projeto
+        run: |
+          if [ ! -f package.json ]; then
+            echo "ERRO: package.json não encontrado na raiz."
+            ls -la
+            exit 1
+          fi
 
       - name: Instalar dependências
-        run: npm ci
+        run: npm install
 
-      - name: Verificar arquivos do Vite
+      - name: Corrigir declaração Vite
         run: |
-          if [ ! -f src/vite-env.d.ts ]; then
-            echo '<reference types="vite/client" />' > src/vite-env.d.ts
-          fi
+          mkdir -p src
+          echo '<reference types="vite/client" />' > src/vite-env.d.ts
 
       - name: Gerar build
         run: npm run build
 
-      - name: Salvar arquivos gerados
+      - name: Salvar build
         uses: actions/upload-artifact@v4
         with:
-          name: PontoPro-Dist
+          name: PontoPro-Build
           path: dist/
           if-no-files-found: error
           retention-days: 7
