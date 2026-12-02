@@ -1,161 +1,38 @@
 
-name: PontoPro - Gerar APK Android
+name: BUFÃO - Gerar APK Android
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - main
-  workflow_dispatch:
-
-permissions:
-  contents: read
 
 jobs:
   build:
-    name: Construir aplicativo Android
+    name: Compilar Bufão Android
     runs-on: ubuntu-latest
 
     steps:
       - name: Baixar projeto
         uses: actions/checkout@v4
 
-      - name: Configurar Node.js
-        uses: actions/setup-node@v4
+      - name: Configurar Unity e gerar APK
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         with:
-          node-version: 20
+          targetPlatform: Android
+          buildsPath: build
+          buildName: Bufao
+          androidAppBundle: false
 
-      - name: Configurar Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
-
-      - name: Configurar Android SDK
-        run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
-
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
-            "platform-tools" \
-            "platforms;android-35" \
-            "build-tools;35.0.0"
-
-      - name: Extrair projeto
-        run: |
-          set -e
-          mkdir -p extracted
-
-          for ZIP in PontoPro-menu-corrigido.zip PontoPro-novo-projeto.zip PontoPro-projeto-inicial.zip; do
-            if [ -f "$ZIP" ]; then
-              mkdir -p "extracted/${ZIP%.zip}"
-              unzip -oq "$ZIP" -d "extracted/${ZIP%.zip}"
-            fi
-          done
-
-          PROJECT=""
-
-          for DIR in extracted/PontoPro-menu-corrigido extracted/PontoPro-novo-projeto extracted/PontoPro-projeto-inicial; do
-            if [ -d "$DIR" ]; then
-              FOUND=$(find "$DIR" -name package.json -not -path '*/node_modules/*' | head -n 1)
-
-              if [ -n "$FOUND" ]; then
-                PROJECT="${FOUND%/package.json}"
-
-                if [ -f "$PROJECT/src/lib/supabase.ts" ]; then
-                  break
-                fi
-              fi
-            fi
-          done
-
-          if [ -z "$PROJECT" ]; then
-            echo "Projeto não encontrado"
-            exit 1
-          fi
-
-          echo "PROJECT_DIR=$PROJECT" >> "$GITHUB_ENV"
-
-      - name: Instalar dependências
-        run: |
-          cd "$PROJECT_DIR"
-          npm install
-
-      - name: Corrigir tipos do Supabase e Vite
-        run: |
-          cd "$PROJECT_DIR"
-
-          mkdir -p src
-
-          rm -f src/vite-env.d.ts
-
-          printf '%s\n' \
-            'interface ImportMetaEnv {' \
-            '  readonly VITE_SUPABASE_URL: string' \
-            '  readonly VITE_SUPABASE_ANON_KEY: string' \
-            '}' \
-            '' \
-            'interface ImportMeta {' \
-            '  readonly env: ImportMetaEnv' \
-            '}' > src/vite-env.d.ts
-
-          echo "Declaração TypeScript criada:"
-          cat src/vite-env.d.ts
-
-      - name: Verificar configuração
-        run: |
-          cd "$PROJECT_DIR"
-
-          if [ ! -f src/lib/supabase.ts ]; then
-            echo "Arquivo Supabase não encontrado"
-            exit 1
-          fi
-
-          if [ ! -f src/vite-env.d.ts ]; then
-            echo "Declaração Vite não encontrada"
-            exit 1
-          fi
-
-      - name: Configurar Capacitor
-        run: |
-          cd "$PROJECT_DIR"
-
-          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
-
-          if [ ! -f capacitor.config.json ] && [ ! -f capacitor.config.ts ]; then
-            cat > capacitor.config.json <<'EOF'
-          {
-            "appId": "com.pontopro.app",
-            "appName": "PontoPro",
-            "webDir": "dist"
-          }
-          EOF
-          fi
-
-      - name: Gerar versão web
-        run: |
-          cd "$PROJECT_DIR"
-          npm run build
-
-      - name: Preparar Android
-        run: |
-          cd "$PROJECT_DIR"
-
-          if [ ! -d android ]; then
-            npx cap add android
-          fi
-
-          npx cap sync android
-
-      - name: Gerar APK Android
-        run: |
-          cd "$PROJECT_DIR/android"
-          chmod +x gradlew
-          ./gradlew assembleDebug
-
-      - name: Disponibilizar aplicativo
+      - name: Publicar APK
         uses: actions/upload-artifact@v4
         with:
-          name: PontoPro-APK-Android
-          path: ${{ env.PROJECT_DIR }}/android/app/build/outputs/apk/debug/app-debug.apk
+          name: BUFAO-ANDROID-APK
+          path: build/Android/*.apk
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 14
           
