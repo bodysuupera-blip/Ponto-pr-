@@ -4,15 +4,13 @@ name: BUFÃO ULTRA - Gerar APK Android
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
-      - master
+    branches: [main, master]
 
 permissions:
   contents: read
 
 jobs:
-  build-android:
+  build:
     runs-on: ubuntu-22.04
 
     container:
@@ -22,40 +20,38 @@ jobs:
       - name: Baixar projeto
         uses: actions/checkout@v4
 
-      - name: Localizar projeto Godot
+      - name: Localizar projeto
         shell: bash
         run: |
           set -e
 
-          PROJECT_FILE=$(find . -type f -name "project.godot" \
+          FILE=$(find . -type f -name project.godot \
             -not -path "./.git/*" -print -quit)
 
-          if [ -z "$PROJECT_FILE" ]; then
+          if [ -z "$FILE" ]; then
             mkdir -p extraido
 
             while IFS= read -r ZIP; do
               if unzip -Z1 "$ZIP" | grep -qE '(^|/)project\.godot$'; then
-                echo "Extraindo projeto: $ZIP"
                 unzip -oq "$ZIP" -d extraido
-                PROJECT_FILE=$(find extraido -type f \
-                  -name "project.godot" -print -quit)
+                FILE=$(find extraido -type f \
+                  -name project.godot -print -quit)
                 break
               fi
             done < <(find . -type f -iname "*.zip" \
               -not -path "./.git/*")
           fi
 
-          if [ -z "$PROJECT_FILE" ]; then
-            echo "ERRO: project.godot não encontrado."
+          if [ -z "$FILE" ]; then
+            echo "ERRO: projeto Godot não encontrado."
             exit 1
           fi
 
-          PROJECT_DIR=$(dirname "$PROJECT_FILE")
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          DIR=$(dirname "$FILE")
+          echo "PROJECT_DIR=$DIR" >> "$GITHUB_ENV"
+          echo "Projeto: $DIR"
 
-          echo "Projeto localizado: $PROJECT_DIR"
-
-      - name: Configurar Android SDK
+      - name: Configurar Android SDK e Java
         shell: bash
         run: |
           set -e
@@ -63,71 +59,36 @@ jobs:
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
 
           if [ -z "$SDK" ] || [ ! -d "$SDK" ]; then
-            echo "ERRO: Android SDK não encontrado."
+            echo "ERRO: Android SDK ausente."
             exit 1
           fi
 
-          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          JAVA_BIN=$(readlink -f "$(command -v java)")
+          JDK=$(dirname "$(dirname "$JAVA_BIN")")
+
+          test -x "$JDK/bin/java"
 
           SDKMANAGER=$(find "$SDK/cmdline-tools" \
             -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1)
 
-          if [ -z "$SDKMANAGER" ]; then
-            echo "ERRO: sdkmanager não encontrado."
-            find "$SDK" -type f -name sdkmanager 2>/dev/null || true
-            exit 1
-          fi
-
-          echo "Usando sdkmanager: $SDKMANAGER"
+          test -n "$SDKMANAGER"
 
           set +o pipefail
           yes | "$SDKMANAGER" --sdk_root="$SDK" --licenses
-          LICENSE_STATUS=${PIPESTATUS[1]}
+          STATUS=${PIPESTATUS[1]}
           set -o pipefail
-
-          if [ "$LICENSE_STATUS" -ne 0 ]; then
-            echo "ERRO nas licenças Android."
-            exit "$LICENSE_STATUS"
-          fi
+          test "$STATUS" -eq 0
 
           "$SDKMANAGER" --sdk_root="$SDK" \
             "platform-tools" \
-            "platforms;android-33" \
             "platforms;android-34" \
-            "build-tools;33.0.2" \
             "build-tools;34.0.0" \
-            "cmdline-tools;latest" \
             "cmake;3.10.2.4988404" \
             "ndk;23.2.8568313"
 
-          echo "Verificando instalações..."
-
-          test -f "$SDK/platforms/android-34/android.jar"
-          test -f "$SDK/build-tools/34.0.0/aapt"
-          test -f "$SDK/build-tools/34.0.0/apksigner"
-          test -f "$SDK/platform-tools/adb"
-
-          echo "SDK Android verificado."
-
-      - name: Configurar Java e chave de teste
-        shell: bash
-        run: |
-          set -e
-
-          if [ -z "${JAVA_HOME:-}" ]; then
-            JAVA_BIN=$(readlink -f "$(command -v java)")
-            JAVA_HOME=$(dirname "$(dirname "$JAVA_BIN")")
-          fi
-
-          if [ ! -x "$JAVA_HOME/bin/java" ]; then
-            echo "ERRO: Java não encontrado."
-            exit 1
-          fi
-
-          echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
-
-          java -version
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "JAVA_HOME=$JDK" >> "$GITHUB_ENV"
 
           mkdir -p "$HOME/.android"
 
@@ -142,65 +103,111 @@ jobs:
             -dname "CN=Android Debug,O=Android,C=US" \
             -noprompt
 
-          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$HOME/.android/debug.keystore" >> "$GITHUB_ENV"
-          echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey" >> "$GITHUB_ENV"
-          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android" >> "$GITHUB_ENV"
+          echo "SDK e Java configurados."
 
-          echo "Java e chave configurados."
+      - name: Corrigir preset Android
+        shell: bash
+        run: |
+          set -e
 
-      - name: Verificar templates Godot
+          PRESET="$PROJECT_DIR/export_presets.cfg"
+          KEY="$HOME/.android/debug.keystore"
+
+          if [ ! -f "$PRESET" ]; then
+            echo "ERRO: export_presets.cfg não encontrado."
+            exit 1
+          fi
+
+          if ! grep -q '^\[preset\.0\.options\]' "$PRESET"; then
+            echo "ERRO: opções do preset Android não encontradas."
+            cat "$PRESET"
+            exit 1
+          fi
+
+          sed -i '/^keystore\/debug=/d' "$PRESET"
+          sed -i '/^keystore\/debug_user=/d' "$PRESET"
+          sed -i '/^keystore\/debug_password=/d' "$PRESET"
+
+          cat >> "$PRESET" <<EOF
+          keystore/debug="$KEY"
+          keystore/debug_user="androiddebugkey"
+          keystore/debug_password="android"
+          EOF
+
+          echo "Preset atualizado:"
+          tail -n 12 "$PRESET"
+
+      - name: Configurar Editor Godot
+        shell: bash
+        run: |
+          set -e
+
+          mkdir -p "$HOME/.config/godot"
+
+          cat > "$HOME/.config/godot/editor_settings-4.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          EOF
+
+          echo "Configurações do editor:"
+          cat "$HOME/.config/godot/editor_settings-4.tres"
+
+      - name: Verificar templates
         shell: bash
         run: |
           set -e
 
           godot --version
 
-          TEMPLATE_DIR="$HOME/.local/share/godot/export_templates/4.3.stable"
+          TEMPLATE="$HOME/.local/share/godot/export_templates/4.3.stable"
           SOURCE="/root/.local/share/godot/export_templates/4.3.stable"
 
-          if [ ! -d "$TEMPLATE_DIR" ] && [ -d "$SOURCE" ]; then
-            mkdir -p "$TEMPLATE_DIR"
-            cp -a "$SOURCE/." "$TEMPLATE_DIR/"
+          if [ ! -d "$TEMPLATE" ] && [ -d "$SOURCE" ]; then
+            mkdir -p "$TEMPLATE"
+            cp -a "$SOURCE/." "$TEMPLATE/"
           fi
 
-          test -f "$TEMPLATE_DIR/android_debug.apk"
-          test -f "$TEMPLATE_DIR/android_release.apk"
+          test -f "$TEMPLATE/android_debug.apk"
+          test -f "$TEMPLATE/android_release.apk"
 
-          echo "Templates Android encontrados."
+          echo "Templates encontrados."
 
-      - name: Validar projeto
+      - name: Importar projeto
         shell: bash
         run: |
           set -e
 
           godot --headless --editor \
             --path "$PROJECT_DIR" \
-            --quit
+            --quit --verbose
 
       - name: Exportar APK
         shell: bash
         run: |
           set -e
 
-          export ANDROID_HOME="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          export GODOT_ANDROID_KEYSTORE_DEBUG_PATH="$HOME/.android/debug.keystore"
+          export GODOT_ANDROID_KEYSTORE_DEBUG_USER="androiddebugkey"
+          export GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD="android"
 
           mkdir -p "$PROJECT_DIR/build"
 
-          godot --headless \
+          adb start-server || true
+
+          godot --headless --verbose \
             --path "$PROJECT_DIR" \
             --export-debug "Android" \
             "$PROJECT_DIR/build/BUFAO_ULTRA.apk"
 
-          if [ ! -s "$PROJECT_DIR/build/BUFAO_ULTRA.apk" ]; then
-            echo "ERRO: APK não foi gerado."
-            exit 1
-          fi
+          test -s "$PROJECT_DIR/build/BUFAO_ULTRA.apk"
 
-          echo "APK criado:"
+          echo "APK GERADO:"
           ls -lh "$PROJECT_DIR/build/BUFAO_ULTRA.apk"
 
-      - name: Disponibilizar APK
+      - name: Publicar APK
         uses: actions/upload-artifact@v4
         with:
           name: BUFAO-ULTRA-APK
