@@ -16,36 +16,35 @@ jobs:
       - name: Baixar repositório
         uses: actions/checkout@v4
 
-      - name: Extrair projeto Unity
-        shell: bash
+      - name: Instalar unzip
         run: |
           sudo apt-get update
           sudo apt-get install -y unzip
-          mkdir -p unity_source
 
+      - name: Extrair projeto Unity
+        run: |
+          mkdir -p unity_source
           if [ -f BUFAO_ULTRA_UNITY_PROJETO.zip ]; then
             unzip -o BUFAO_ULTRA_UNITY_PROJETO.zip -d unity_source
           fi
 
-      - name: Localizar projeto Unity
+      - name: Localizar projeto
         id: locate
         shell: bash
         run: |
-          PROJECT_FILE=$(find . -name ProjectVersion.txt \
-            -path '*/ProjectSettings/*' | head -n 1)
+          FILE=$(find . -path '*/ProjectSettings/ProjectVersion.txt' -print -quit)
 
-          if [ -z "$PROJECT_FILE" ]; then
-            echo "ERRO: Projeto Unity não encontrado!"
-            find . -maxdepth 4 -type f | head -100
+          if [ -z "$FILE" ]; then
+            echo "Projeto Unity não encontrado!"
+            find . -maxdepth 5 -type f | head -100
             exit 1
           fi
 
-          PROJECT_DIR=$(dirname "$(dirname "$PROJECT_FILE")")
-          echo "project_path=$PROJECT_DIR" >> $GITHUB_OUTPUT
+          DIR=$(dirname "$(dirname "$FILE")")
+          echo "project_path=$DIR" >> "$GITHUB_OUTPUT"
+          echo "Projeto: $DIR"
 
-          echo "Projeto encontrado: $PROJECT_DIR"
-
-      - name: Compilar com Unity 6
+      - name: Compilar Unity Android
         uses: game-ci/unity-builder@v4
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
@@ -56,20 +55,32 @@ jobs:
           unityVersion: 6000.0.23f1
           targetPlatform: Android
           buildMethod: BuildCommand.BuildAndroid
-          androidAppBundle: false
+          buildsPath: Build
+          buildName: Bufao-Ultra
+          allowDirtyBuild: true
 
-      - name: Verificar APK
+      - name: Localizar APK
+        id: apk
         shell: bash
         run: |
-          APK="${{ steps.locate.outputs.project_path }}/Build/Bufao-Ultra.apk"
-          test -f "$APK"
-          ls -lh "$APK"
+          APK=$(find "${{ steps.locate.outputs.project_path }}/Build" \
+            -type f -name '*.apk' -print -quit)
 
-      - name: Disponibilizar APK
+          if [ -z "$APK" ]; then
+            echo "APK não encontrado!"
+            find "${{ steps.locate.outputs.project_path }}/Build" \
+              -type f 2>/dev/null || true
+            exit 1
+          fi
+
+          echo "path=$APK" >> "$GITHUB_OUTPUT"
+          echo "APK encontrado: $APK"
+
+      - name: Publicar APK
         uses: actions/upload-artifact@v4
         with:
           name: BUFAO-ULTRA-APK
-          path: ${{ steps.locate.outputs.project_path }}/Build/Bufao-Ultra.apk
+          path: ${{ steps.apk.outputs.path }}
           if-no-files-found: error
           retention-days: 7
           
