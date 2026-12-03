@@ -4,69 +4,92 @@ name: BUFAO ULTRA - Gerar APK Android
 on:
   workflow_dispatch:
   push:
-    paths:
-      - '**'
-      - '.github/workflows/build-android.yml'
+    branches: [main, master]
 
 permissions:
   contents: read
 
 jobs:
   build:
-    name: Compilar APK do BUFAO ULTRA
+    name: Compilar BUFÃO ULTRA
     runs-on: ubuntu-22.04
 
+    container:
+      image: barichello/godot-ci:4.3
+
     steps:
-      - name: Baixar projeto
+      - name: Baixar arquivos do GitHub
         uses: actions/checkout@v4
 
-      - name: Preparar ambiente
+      - name: Localizar projeto Godot
+        id: locate
+        shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y unzip wget openjdk-17-jdk
+          set -e
 
-      - name: Extrair projeto
-        run: |
-          mkdir -p projeto
-          ZIP=$(find . -maxdepth 2 -iname "*.zip" | head -n 1)
-          if [ -n "$ZIP" ]; then
-            unzip -o "$ZIP" -d projeto
-          else
-            cp -r . projeto/
+          PROJECT=""
+
+          # Primeiro procura projeto já extraído
+          PROJECT=$(find . -type f -name project.godot \
+            -not -path './.git/*' \
+            -printf '%h\n' | head -n 1 || true)
+
+          # Se não encontrar, procura o ZIP correto
+          if [ -z "$PROJECT" ]; then
+            mkdir -p /tmp/bufao_source
+
+            while IFS= read -r ZIP; do
+              echo "Verificando: $ZIP"
+
+              if zipinfo -1 "$ZIP" | grep -qE '(^|/)project\.godot$'; then
+                echo "Projeto Godot encontrado em $ZIP"
+                unzip -oq "$ZIP" -d /tmp/bufao_source
+
+                PROJECT=$(find /tmp/bufao_source \
+                  -type f -name project.godot \
+                  -printf '%h\n' | head -n 1 || true)
+
+                if [ -n "$PROJECT" ]; then
+                  break
+                fi
+              fi
+            done < <(find . -type f -iname '*.zip' \
+              -not -path './.git/*')
+
           fi
 
-      - name: Localizar projeto Godot
-        id: godot
-        run: |
-          PROJECT=$(find projeto -name project.godot -printf '%h\n' | head -n 1)
           if [ -z "$PROJECT" ]; then
-            echo "Arquivo project.godot não encontrado."
+            echo "ERRO: nenhum ZIP com project.godot foi encontrado."
+            echo "Envie BUFAO_ULTRA_GODOT_SEM_LICENCA.zip para o GitHub."
             exit 1
           fi
+
+          echo "Projeto localizado: $PROJECT"
           echo "path=$PROJECT" >> "$GITHUB_OUTPUT"
 
-      - name: Instalar Godot
+      - name: Preparar projeto
         run: |
-          wget -q https://github.com/godotengine/godot/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip
-          unzip -q Godot_v4.4.1-stable_linux.x86_64.zip
-          chmod +x Godot_v4.4.1-stable_linux.x86_64
-          sudo mv Godot_v4.4.1-stable_linux.x86_64 /usr/local/bin/godot
+          mkdir -p "${{ steps.locate.outputs.path }}/build"
+          godot --version
 
-      - name: Validar projeto
+      - name: Importar recursos
         run: |
-          godot --headless --path "${{ steps.godot.outputs.path }}" --editor --quit
+          godot --headless \
+            --editor \
+            --path "${{ steps.locate.outputs.path }}" \
+            --quit
 
       - name: Gerar APK Android
         run: |
           godot --headless \
-            --path "${{ steps.godot.outputs.path }}" \
+            --path "${{ steps.locate.outputs.path }}" \
             --export-debug "Android" \
-            BUFAO_ULTRA.apk
+            "${{ steps.locate.outputs.path }}/build/BUFAO_ULTRA.apk"
 
       - name: Publicar APK
         uses: actions/upload-artifact@v4
         with:
           name: BUFAO-ULTRA-APK
-          path: ${{ steps.godot.outputs.path }}/BUFAO_ULTRA.apk
+          path: ${{ steps.locate.outputs.path }}/build/BUFAO_ULTRA.apk
           if-no-files-found: error
           
