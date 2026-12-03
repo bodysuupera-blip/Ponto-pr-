@@ -1,5 +1,5 @@
 
-name: BUFAO ULTRA - Gerar APK Android
+name: BUFAO ULTRA - Unity Android
 
 on:
   workflow_dispatch:
@@ -9,42 +9,45 @@ permissions:
 
 jobs:
   build:
-    name: Compilar BUFAO ULTRA
     runs-on: ubuntu-latest
 
     steps:
-      - name: Baixar repositório
+      - name: Baixar projeto
         uses: actions/checkout@v4
 
-      - name: Instalar unzip
+      - name: Extrair ZIP
         run: |
           sudo apt-get update
           sudo apt-get install -y unzip
-
-      - name: Extrair projeto Unity
-        run: |
           mkdir -p unity_source
-          if [ -f BUFAO_ULTRA_UNITY_PROJETO.zip ]; then
-            unzip -o BUFAO_ULTRA_UNITY_PROJETO.zip -d unity_source
-          fi
+          unzip -o BUFAO_ULTRA_UNITY_PROJETO.zip -d unity_source
 
-      - name: Localizar projeto
+      - name: Localizar Unity
         id: locate
-        shell: bash
         run: |
-          FILE=$(find . -path '*/ProjectSettings/ProjectVersion.txt' -print -quit)
-
+          FILE=$(find unity_source -path '*/ProjectSettings/ProjectVersion.txt' -print -quit)
           if [ -z "$FILE" ]; then
-            echo "Projeto Unity não encontrado!"
-            find . -maxdepth 5 -type f | head -100
+            echo "Projeto Unity não encontrado"
             exit 1
           fi
-
           DIR=$(dirname "$(dirname "$FILE")")
-          echo "project_path=$DIR" >> "$GITHUB_OUTPUT"
-          echo "Projeto: $DIR"
+          echo "project_path=$DIR" >> $GITHUB_OUTPUT
 
-      - name: Compilar Unity Android
+      - name: Verificar licença
+        shell: bash
+        env:
+          LICENSE: ${{ secrets.UNITY_LICENSE }}
+          EMAIL: ${{ secrets.UNITY_EMAIL }}
+          PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        run: |
+          if [ -z "$LICENSE" ]; then
+            echo "Licença Unity não configurada."
+            echo "É necessário ativar Unity Personal e fornecer UNITY_LICENSE."
+            exit 1
+          fi
+          echo "Licença Unity encontrada."
+
+      - name: Compilar APK Android
         uses: game-ci/unity-builder@v4
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
@@ -54,33 +57,13 @@ jobs:
           projectPath: ${{ steps.locate.outputs.project_path }}
           unityVersion: 6000.0.23f1
           targetPlatform: Android
-          buildMethod: BuildCommand.BuildAndroid
-          buildsPath: Build
-          buildName: Bufao-Ultra
           allowDirtyBuild: true
-
-      - name: Localizar APK
-        id: apk
-        shell: bash
-        run: |
-          APK=$(find "${{ steps.locate.outputs.project_path }}/Build" \
-            -type f -name '*.apk' -print -quit)
-
-          if [ -z "$APK" ]; then
-            echo "APK não encontrado!"
-            find "${{ steps.locate.outputs.project_path }}/Build" \
-              -type f 2>/dev/null || true
-            exit 1
-          fi
-
-          echo "path=$APK" >> "$GITHUB_OUTPUT"
-          echo "APK encontrado: $APK"
+          buildsPath: Build
 
       - name: Publicar APK
         uses: actions/upload-artifact@v4
         with:
           name: BUFAO-ULTRA-APK
-          path: ${{ steps.apk.outputs.path }}
+          path: ${{ steps.locate.outputs.project_path }}/Build/**/*.apk
           if-no-files-found: error
-          retention-days: 7
           
