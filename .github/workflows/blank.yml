@@ -1,62 +1,75 @@
 
-name: BUFAO - Gerar APK Android
+name: BUFAO ULTRA - Gerar APK Android
 
 on:
   workflow_dispatch:
-  push:
-    branches: [ main ]
 
 permissions:
   contents: read
 
 jobs:
-  construir:
-    runs-on: ubuntu-22.04
+  build:
+    name: Compilar BUFAO ULTRA
+    runs-on: ubuntu-latest
 
     steps:
       - name: Baixar repositório
         uses: actions/checkout@v4
 
-      - name: Configurar Java 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Extrair projeto BUFÃO
+      - name: Extrair projeto Unity
+        shell: bash
         run: |
           sudo apt-get update
           sudo apt-get install -y unzip
-          unzip -o BUFAO_PROJETO_ANDROID.zip -d extraido
-          echo "Arquivos extraídos:"
-          find extraido -maxdepth 3 -type f
+          mkdir -p unity_source
 
-      - name: Configurar Android SDK
-        uses: android-actions/setup-android@v4
-        with:
-          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          if [ -f BUFAO_ULTRA_UNITY_PROJETO.zip ]; then
+            unzip -o BUFAO_ULTRA_UNITY_PROJETO.zip -d unity_source
+          fi
 
-      - name: Configurar Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.7'
-
-      - name: Verificar projeto
+      - name: Localizar projeto Unity
+        id: locate
+        shell: bash
         run: |
-          test -f extraido/bufao_project/settings.gradle
-          test -f extraido/bufao_project/build.gradle
-          test -f extraido/bufao_project/app/build.gradle
-          echo "Projeto BUFÃO encontrado!"
+          PROJECT_FILE=$(find . -name ProjectVersion.txt \
+            -path '*/ProjectSettings/*' | head -n 1)
 
-      - name: Compilar APK
-        working-directory: extraido/bufao_project
-        run: gradle --no-daemon assembleDebug
+          if [ -z "$PROJECT_FILE" ]; then
+            echo "ERRO: Projeto Unity não encontrado!"
+            find . -maxdepth 4 -type f | head -100
+            exit 1
+          fi
 
-      - name: Publicar APK
+          PROJECT_DIR=$(dirname "$(dirname "$PROJECT_FILE")")
+          echo "project_path=$PROJECT_DIR" >> $GITHUB_OUTPUT
+
+          echo "Projeto encontrado: $PROJECT_DIR"
+
+      - name: Compilar com Unity 6
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          projectPath: ${{ steps.locate.outputs.project_path }}
+          unityVersion: 6000.0.23f1
+          targetPlatform: Android
+          buildMethod: BuildCommand.BuildAndroid
+          androidAppBundle: false
+
+      - name: Verificar APK
+        shell: bash
+        run: |
+          APK="${{ steps.locate.outputs.project_path }}/Build/Bufao-Ultra.apk"
+          test -f "$APK"
+          ls -lh "$APK"
+
+      - name: Disponibilizar APK
         uses: actions/upload-artifact@v4
         with:
-          name: BUFAO-APK
-          path: extraido/bufao_project/app/build/outputs/apk/debug/app-debug.apk
+          name: BUFAO-ULTRA-APK
+          path: ${{ steps.locate.outputs.project_path }}/Build/Bufao-Ultra.apk
           if-no-files-found: error
           retention-days: 7
           
