@@ -42,31 +42,45 @@ jobs:
               -not -path "./.git/*")
           fi
 
-          if [ -z "$FILE" ]; then
+          test -n "$FILE" || {
             echo "ERRO: projeto Godot não encontrado."
             exit 1
-          fi
+          }
 
           DIR=$(dirname "$FILE")
           echo "PROJECT_DIR=$DIR" >> "$GITHUB_ENV"
           echo "Projeto: $DIR"
 
-      - name: Configurar Android SDK e Java
+      - name: Corrigir configuração Android do projeto
+        shell: bash
+        run: |
+          set -e
+
+          FILE="$PROJECT_DIR/project.godot"
+
+          if ! grep -q '^\[rendering\]' "$FILE"; then
+            printf '\n[rendering]\n' >> "$FILE"
+          fi
+
+          sed -i \
+            '/^textures\/vram_compression\/import_etc2_astc=/d' \
+            "$FILE"
+
+          sed -i \
+            '/^\[rendering\]/a textures/vram_compression/import_etc2_astc=true' \
+            "$FILE"
+
+          echo "Configuração aplicada:"
+          grep -A 4 '^\[rendering\]' "$FILE"
+
+      - name: Configurar Android SDK
         shell: bash
         run: |
           set -e
 
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-
-          if [ -z "$SDK" ] || [ ! -d "$SDK" ]; then
-            echo "ERRO: Android SDK ausente."
-            exit 1
-          fi
-
-          JAVA_BIN=$(readlink -f "$(command -v java)")
-          JDK=$(dirname "$(dirname "$JAVA_BIN")")
-
-          test -x "$JDK/bin/java"
+          test -n "$SDK"
+          test -d "$SDK"
 
           SDKMANAGER=$(find "$SDK/cmdline-tools" \
             -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1)
@@ -88,6 +102,18 @@ jobs:
 
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+
+          echo "SDK Android configurado."
+
+      - name: Configurar Java e assinatura
+        shell: bash
+        run: |
+          set -e
+
+          JAVA_BIN=$(readlink -f "$(command -v java)")
+          JDK=$(dirname "$(dirname "$JAVA_BIN")")
+
+          test -x "$JDK/bin/java"
           echo "JAVA_HOME=$JDK" >> "$GITHUB_ENV"
 
           mkdir -p "$HOME/.android"
@@ -103,39 +129,9 @@ jobs:
             -dname "CN=Android Debug,O=Android,C=US" \
             -noprompt
 
-          echo "SDK e Java configurados."
-
-      - name: Corrigir preset Android
-        shell: bash
-        run: |
-          set -e
-
-          PRESET="$PROJECT_DIR/export_presets.cfg"
-          KEY="$HOME/.android/debug.keystore"
-
-          if [ ! -f "$PRESET" ]; then
-            echo "ERRO: export_presets.cfg não encontrado."
-            exit 1
-          fi
-
-          if ! grep -q '^\[preset\.0\.options\]' "$PRESET"; then
-            echo "ERRO: opções do preset Android não encontradas."
-            cat "$PRESET"
-            exit 1
-          fi
-
-          sed -i '/^keystore\/debug=/d' "$PRESET"
-          sed -i '/^keystore\/debug_user=/d' "$PRESET"
-          sed -i '/^keystore\/debug_password=/d' "$PRESET"
-
-          cat >> "$PRESET" <<EOF
-          keystore/debug="$KEY"
-          keystore/debug_user="androiddebugkey"
-          keystore/debug_password="android"
-          EOF
-
-          echo "Preset atualizado:"
-          tail -n 12 "$PRESET"
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$HOME/.android/debug.keystore" >> "$GITHUB_ENV"
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey" >> "$GITHUB_ENV"
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android" >> "$GITHUB_ENV"
 
       - name: Configurar Editor Godot
         shell: bash
@@ -152,15 +148,10 @@ jobs:
           export/android/java_sdk_path = "$JAVA_HOME"
           EOF
 
-          echo "Configurações do editor:"
-          cat "$HOME/.config/godot/editor_settings-4.tres"
-
-      - name: Verificar templates
+      - name: Preparar templates
         shell: bash
         run: |
           set -e
-
-          godot --version
 
           TEMPLATE="$HOME/.local/share/godot/export_templates/4.3.stable"
           SOURCE="/root/.local/share/godot/export_templates/4.3.stable"
@@ -173,7 +164,25 @@ jobs:
           test -f "$TEMPLATE/android_debug.apk"
           test -f "$TEMPLATE/android_release.apk"
 
-          echo "Templates encontrados."
+      - name: Configurar preset Android
+        shell: bash
+        run: |
+          set -e
+
+          PRESET="$PROJECT_DIR/export_presets.cfg"
+
+          test -f "$PRESET"
+          grep -q '^\[preset\.0\.options\]' "$PRESET"
+
+          sed -i '/^keystore\/debug=/d' "$PRESET"
+          sed -i '/^keystore\/debug_user=/d' "$PRESET"
+          sed -i '/^keystore\/debug_password=/d' "$PRESET"
+
+          cat >> "$PRESET" <<EOF
+          keystore/debug="$HOME/.android/debug.keystore"
+          keystore/debug_user="androiddebugkey"
+          keystore/debug_password="android"
+          EOF
 
       - name: Importar projeto
         shell: bash
@@ -182,20 +191,16 @@ jobs:
 
           godot --headless --editor \
             --path "$PROJECT_DIR" \
-            --quit --verbose
+            --quit
 
       - name: Exportar APK
         shell: bash
         run: |
           set -e
 
-          export GODOT_ANDROID_KEYSTORE_DEBUG_PATH="$HOME/.android/debug.keystore"
-          export GODOT_ANDROID_KEYSTORE_DEBUG_USER="androiddebugkey"
-          export GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD="android"
-
           mkdir -p "$PROJECT_DIR/build"
 
-          adb start-server || true
+          adb start-server
 
           godot --headless --verbose \
             --path "$PROJECT_DIR" \
@@ -207,7 +212,7 @@ jobs:
           echo "APK GERADO:"
           ls -lh "$PROJECT_DIR/build/BUFAO_ULTRA.apk"
 
-      - name: Publicar APK
+      - name: Disponibilizar APK
         uses: actions/upload-artifact@v4
         with:
           name: BUFAO-ULTRA-APK
