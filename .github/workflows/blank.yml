@@ -1,69 +1,72 @@
 
-name: BUFAO ULTRA - Unity Android
+name: BUFAO ULTRA - Gerar APK Android
 
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - '**'
+      - '.github/workflows/build-android.yml'
 
 permissions:
   contents: read
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    name: Compilar APK do BUFAO ULTRA
+    runs-on: ubuntu-22.04
 
     steps:
       - name: Baixar projeto
         uses: actions/checkout@v4
 
-      - name: Extrair ZIP
+      - name: Preparar ambiente
         run: |
           sudo apt-get update
-          sudo apt-get install -y unzip
-          mkdir -p unity_source
-          unzip -o BUFAO_ULTRA_UNITY_PROJETO.zip -d unity_source
+          sudo apt-get install -y unzip wget openjdk-17-jdk
 
-      - name: Localizar Unity
-        id: locate
+      - name: Extrair projeto
         run: |
-          FILE=$(find unity_source -path '*/ProjectSettings/ProjectVersion.txt' -print -quit)
-          if [ -z "$FILE" ]; then
-            echo "Projeto Unity não encontrado"
+          mkdir -p projeto
+          ZIP=$(find . -maxdepth 2 -iname "*.zip" | head -n 1)
+          if [ -n "$ZIP" ]; then
+            unzip -o "$ZIP" -d projeto
+          else
+            cp -r . projeto/
+          fi
+
+      - name: Localizar projeto Godot
+        id: godot
+        run: |
+          PROJECT=$(find projeto -name project.godot -printf '%h\n' | head -n 1)
+          if [ -z "$PROJECT" ]; then
+            echo "Arquivo project.godot não encontrado."
             exit 1
           fi
-          DIR=$(dirname "$(dirname "$FILE")")
-          echo "project_path=$DIR" >> $GITHUB_OUTPUT
+          echo "path=$PROJECT" >> "$GITHUB_OUTPUT"
 
-      - name: Verificar licença
-        shell: bash
-        env:
-          LICENSE: ${{ secrets.UNITY_LICENSE }}
-          EMAIL: ${{ secrets.UNITY_EMAIL }}
-          PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+      - name: Instalar Godot
         run: |
-          if [ -z "$LICENSE" ]; then
-            echo "Licença Unity não configurada."
-            echo "É necessário ativar Unity Personal e fornecer UNITY_LICENSE."
-            exit 1
-          fi
-          echo "Licença Unity encontrada."
+          wget -q https://github.com/godotengine/godot/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip
+          unzip -q Godot_v4.4.1-stable_linux.x86_64.zip
+          chmod +x Godot_v4.4.1-stable_linux.x86_64
+          sudo mv Godot_v4.4.1-stable_linux.x86_64 /usr/local/bin/godot
 
-      - name: Compilar APK Android
-        uses: game-ci/unity-builder@v4
-        env:
-          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
-          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
-          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
-        with:
-          projectPath: ${{ steps.locate.outputs.project_path }}
-          unityVersion: 6000.0.23f1
-          targetPlatform: Android
-          allowDirtyBuild: true
-          buildsPath: Build
+      - name: Validar projeto
+        run: |
+          godot --headless --path "${{ steps.godot.outputs.path }}" --editor --quit
+
+      - name: Gerar APK Android
+        run: |
+          godot --headless \
+            --path "${{ steps.godot.outputs.path }}" \
+            --export-debug "Android" \
+            BUFAO_ULTRA.apk
 
       - name: Publicar APK
         uses: actions/upload-artifact@v4
         with:
           name: BUFAO-ULTRA-APK
-          path: ${{ steps.locate.outputs.project_path }}/Build/**/*.apk
+          path: ${{ steps.godot.outputs.path }}/BUFAO_ULTRA.apk
           if-no-files-found: error
           
