@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-22.04
 
     steps:
-      - name: Baixar projeto
+      - name: Baixar repositório
         uses: actions/checkout@v4
 
       - name: Configurar Java 17
@@ -23,40 +23,40 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Extrair projeto BUFÃO
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y unzip
+          unzip -o BUFAO_PROJETO_ANDROID.zip -d extraido
+          echo "Arquivos extraídos:"
+          find extraido -maxdepth 3 -type f
+
       - name: Configurar Android SDK
         uses: android-actions/setup-android@v4
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
 
-      - name: Detectar pasta do projeto
-        id: projeto
-        shell: bash
-        run: |
-          if [ -f settings.gradle ] && [ -f app/build.gradle ]; then
-            echo "dir=." >> $GITHUB_OUTPUT
-          elif [ -f bufao_project/settings.gradle ] && [ -f bufao_project/app/build.gradle ]; then
-            echo "dir=bufao_project" >> $GITHUB_OUTPUT
-          else
-            echo "ERRO: Projeto Android não encontrado."
-            echo "Arquivos encontrados:"
-            find . -maxdepth 4 -type f | head -100
-            exit 1
-          fi
-
       - name: Configurar Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: '8.7'
 
-      - name: Compilar BUFÃO
-        working-directory: ${{ steps.projeto.outputs.dir }}
+      - name: Verificar projeto
+        run: |
+          test -f extraido/bufao_project/settings.gradle
+          test -f extraido/bufao_project/build.gradle
+          test -f extraido/bufao_project/app/build.gradle
+          echo "Projeto BUFÃO encontrado!"
+
+      - name: Compilar APK
+        working-directory: extraido/bufao_project
         run: gradle --no-daemon assembleDebug
 
       - name: Publicar APK
         uses: actions/upload-artifact@v4
         with:
           name: BUFAO-APK
-          path: ${{ steps.projeto.outputs.dir }}/app/build/outputs/apk/debug/app-debug.apk
+          path: extraido/bufao_project/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
           
