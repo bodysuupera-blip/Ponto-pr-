@@ -4,7 +4,9 @@ name: BUFÃO ULTRA - Gerar APK Android
 on:
   workflow_dispatch:
   push:
-    branches: [main, master]
+    branches:
+      - main
+      - master
 
 permissions:
   contents: read
@@ -17,197 +19,62 @@ jobs:
       image: barichello/godot-ci:4.3
 
     steps:
-      - name: Baixar projeto
+      - name: Baixar repositório
         uses: actions/checkout@v4
 
-      - name: Localizar projeto Godot
+      - name: Encontrar e preparar projeto
         shell: bash
         run: |
           set -e
 
-          FILE=$(find "$GITHUB_WORKSPACE" \
+          PROJECT_FILE=$(find "$GITHUB_WORKSPACE" \
             -type f -name project.godot \
             -not -path "*/.git/*" -print -quit)
 
-          if [ -z "$FILE" ]; then
+          if [ -z "$PROJECT_FILE" ]; then
             mkdir -p "$GITHUB_WORKSPACE/extraido"
 
-            while IFS= read -r ZIP; do
-              if unzip -Z1 "$ZIP" | grep -qE '(^|/)project\.godot$'; then
+            for ZIP in $(find "$GITHUB_WORKSPACE" -type f -iname "*.zip"); do
+              if unzip -Z1 "$ZIP" | grep -q 'project.godot'; then
                 unzip -oq "$ZIP" -d "$GITHUB_WORKSPACE/extraido"
-
-                FILE=$(find "$GITHUB_WORKSPACE/extraido" \
+                PROJECT_FILE=$(find "$GITHUB_WORKSPACE/extraido" \
                   -type f -name project.godot -print -quit)
-
-                if [ -n "$FILE" ]; then
-                  break
-                fi
+                break
               fi
-            done < <(find "$GITHUB_WORKSPACE" \
-              -type f -iname "*.zip" \
-              -not -path "*/.git/*")
+            done
           fi
 
-          if [ -z "$FILE" ]; then
-            echo "ERRO: projeto Godot não encontrado."
+          if [ -z "$PROJECT_FILE" ]; then
+            echo "ERRO: project.godot não encontrado."
             exit 1
           fi
 
-          PROJECT_DIR=$(realpath "$(dirname "$FILE")")
+          PROJECT_DIR=$(dirname "$PROJECT_FILE")
+          PROJECT_DIR=$(realpath "$PROJECT_DIR")
+
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-          echo "Projeto encontrado: $PROJECT_DIR"
+          echo "Projeto localizado em: $PROJECT_DIR"
 
-      - name: Verificar arquivos do jogo
+      - name: Conferir arquivos obrigatórios
         shell: bash
         run: |
           set -e
 
           test -f "$PROJECT_DIR/project.godot"
-          test -f "$PROJECT_DIR/scripts/main.gd"
           test -f "$PROJECT_DIR/scenes/main.tscn"
+          test -f "$PROJECT_DIR/scripts/main.gd"
           test -f "$PROJECT_DIR/export_presets.cfg"
 
-          echo "Arquivos principais encontrados."
+          echo "Arquivos encontrados."
 
-      - name: Corrigir configuração Android
-        shell: bash
-        run: |
-          set -e
+          echo "Verificando cena principal:"
+          cat "$PROJECT_DIR/scenes/main.tscn"
 
-          FILE="$PROJECT_DIR/project.godot"
+          echo "Verificando configuração da cena:"
+          grep -n "run/main_scene" "$PROJECT_DIR/project.godot"
 
-          if ! grep -q '^\[rendering\]' "$FILE"; then
-            printf '\n[rendering]\n' >> "$FILE"
-          fi
-
-          sed -i \
-            '/^textures\/vram_compression\/import_etc2_astc=/d' \
-            "$FILE"
-
-          sed -i \
-            '/^\[rendering\]/a textures/vram_compression/import_etc2_astc=true' \
-            "$FILE"
-
-          echo "Configuração ETC2/ASTC ativada."
-
-      - name: Configurar Android SDK
-        shell: bash
-        run: |
-          set -e
-
-          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-
-          if [ -z "$SDK" ] || [ ! -d "$SDK" ]; then
-            echo "ERRO: Android SDK não encontrado."
-            exit 1
-          fi
-
-          SDKMANAGER=$(find "$SDK/cmdline-tools" \
-            -type f -name sdkmanager 2>/dev/null \
-            | sort -V | tail -n 1)
-
-          if [ -z "$SDKMANAGER" ]; then
-            echo "ERRO: sdkmanager não encontrado."
-            exit 1
-          fi
-
-          set +e
-          yes | "$SDKMANAGER" --sdk_root="$SDK" --licenses
-          set -e
-
-          "$SDKMANAGER" --sdk_root="$SDK" \
-            "platform-tools" \
-            "platforms;android-34" \
-            "build-tools;34.0.0" \
-            "cmake;3.10.2.4988404" \
-            "ndk;23.2.8568313"
-
-          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
-
-      - name: Configurar Java e assinatura
-        shell: bash
-        run: |
-          set -e
-
-          JAVA_BIN=$(readlink -f "$(command -v java)")
-          JDK=$(dirname "$(dirname "$JAVA_BIN")")
-
-          echo "JAVA_HOME=$JDK" >> "$GITHUB_ENV"
-
-          mkdir -p "$HOME/.android"
-
-          keytool -genkeypair \
-            -keystore "$HOME/.android/debug.keystore" \
-            -storepass android \
-            -alias androiddebugkey \
-            -keypass android \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -dname "CN=Android Debug,O=Android,C=US" \
-            -noprompt
-
-          echo "Assinatura de teste criada."
-
-      - name: Configurar Editor Godot
-        shell: bash
-        run: |
-          set -e
-
-          mkdir -p "$HOME/.config/godot"
-
-          cat > "$HOME/.config/godot/editor_settings-4.tres" <<EOF
-          [gd_resource type="EditorSettings" format=3]
-
-          [resource]
-          export/android/android_sdk_path = "$ANDROID_HOME"
-          export/android/java_sdk_path = "$JAVA_HOME"
-          EOF
-
-      - name: Preparar templates Godot
-        shell: bash
-        run: |
-          set -e
-
-          TEMPLATE="$HOME/.local/share/godot/export_templates/4.3.stable"
-          SOURCE="/root/.local/share/godot/export_templates/4.3.stable"
-
-          if [ ! -d "$TEMPLATE" ] && [ -d "$SOURCE" ]; then
-            mkdir -p "$TEMPLATE"
-            cp -a "$SOURCE/." "$TEMPLATE/"
-          fi
-
-          if [ ! -f "$TEMPLATE/android_debug.apk" ]; then
-            echo "ERRO: template Android não encontrado."
-            find /root "$HOME" -name android_debug.apk 2>/dev/null || true
-            exit 1
-          fi
-
-      - name: Configurar preset Android
-        shell: bash
-        run: |
-          set -e
-
-          PRESET="$PROJECT_DIR/export_presets.cfg"
-
-          if ! grep -q '^\[preset\.0\.options\]' "$PRESET"; then
-            echo "ERRO: preset Android não encontrado."
-            exit 1
-          fi
-
-          sed -i '/^keystore\/debug=/d' "$PRESET"
-          sed -i '/^keystore\/debug_user=/d' "$PRESET"
-          sed -i '/^keystore\/debug_password=/d' "$PRESET"
-
-          cat >> "$PRESET" <<EOF
-          keystore/debug="$HOME/.android/debug.keystore"
-          keystore/debug_user="androiddebugkey"
-          keystore/debug_password="android"
-          EOF
-
-      - name: Validar script do jogo
+      - name: Importar projeto Godot
         shell: bash
         run: |
           set -e
@@ -216,24 +83,57 @@ jobs:
             --path "$PROJECT_DIR" \
             --quit
 
-          echo "Importação do projeto concluída."
+      - name: Testar cena principal
+        shell: bash
+        run: |
+          set -o pipefail
 
-      - name: Exportar APK
+          echo "Iniciando teste da cena principal..."
+
+          godot --headless --verbose \
+            --path "$PROJECT_DIR" \
+            --quit-after 10 \
+            2>&1 | tee "$GITHUB_WORKSPACE/diagnostico.log"
+
+          if grep -Ei \
+            "SCRIPT ERROR|Parse Error|Invalid call|Node not found|Failed to load" \
+            "$GITHUB_WORKSPACE/diagnostico.log"; then
+            echo "ERRO: a cena principal apresentou problemas."
+            exit 1
+          fi
+
+          echo "Teste da cena concluído."
+
+      - name: Preparar pasta do APK
         shell: bash
         run: |
           set -e
 
-          APK_DIR="$PROJECT_DIR/build"
-          mkdir -p "$APK_DIR"
+          mkdir -p "$PROJECT_DIR/build"
 
-          APK_DIR=$(realpath "$APK_DIR")
+          if [ -z "${ANDROID_HOME:-}" ]; then
+            echo "ERRO: ANDROID_HOME não configurado."
+            exit 1
+          fi
+
+          if [ ! -d "$ANDROID_HOME" ]; then
+            echo "ERRO: Android SDK não encontrado."
+            exit 1
+          fi
+
+          echo "Android SDK: $ANDROID_HOME"
+
+      - name: Exportar BUFÃO ULTRA
+        shell: bash
+        run: |
+          set -e
+
+          APK_DIR=$(realpath "$PROJECT_DIR/build")
           APK_PATH="$APK_DIR/BUFAO_ULTRA.apk"
 
           sed -i \
             "s|^export_path=.*|export_path=\"$APK_PATH\"|" \
             "$PROJECT_DIR/export_presets.cfg"
-
-          echo "Exportando para: $APK_PATH"
 
           godot --headless --verbose \
             --path "$PROJECT_DIR" \
@@ -241,14 +141,14 @@ jobs:
             "$APK_PATH"
 
           if [ ! -s "$APK_PATH" ]; then
-            echo "ERRO: APK não foi criado."
+            echo "ERRO: APK não foi gerado."
             exit 1
           fi
 
-          echo "APK GERADO COM SUCESSO!"
+          echo "APK criado:"
           ls -lh "$APK_PATH"
 
-      - name: Disponibilizar APK
+      - name: Salvar APK para download
         uses: actions/upload-artifact@v4
         with:
           name: BUFAO-ULTRA-APK
