@@ -1,114 +1,115 @@
 
-name: BUFAO ULTRA - Gerar APK Android
+name: BUFÃO ULTRA - Gerar APK Android
 
 on:
   workflow_dispatch:
   push:
-    branches: [main, master]
+    branches:
+      - main
+      - master
 
 permissions:
   contents: read
 
 jobs:
-  build:
+  build-android:
     runs-on: ubuntu-22.04
+
+    container:
+      image: barichello/godot-ci:4.3
 
     steps:
       - name: Baixar projeto
         uses: actions/checkout@v4
 
-      - name: Instalar Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Instalar Android SDK sem pacote antigo tools
-        run: |
-          SDK="$ANDROID_HOME"
-          mkdir -p "$SDK/cmdline-tools"
-
-          yes | sdkmanager --licenses
-
-          sdkmanager \
-            "platform-tools" \
-            "platforms;android-33" \
-            "build-tools;33.0.2"
-
       - name: Localizar projeto Godot
-        id: locate
         shell: bash
         run: |
           set -e
-          mkdir -p projeto
 
-          PROJECT=$(find . -name project.godot \
-            -not -path './.git/*' \
-            -printf '%h\n' | head -n 1 || true)
+          PROJECT_FILE=$(find . -type f -name "project.godot" \
+            -not -path "./.git/*" -print -quit)
 
-          if [ -z "$PROJECT" ]; then
+          if [ -z "$PROJECT_FILE" ]; then
+            echo "Projeto não encontrado diretamente. Procurando nos ZIPs..."
+
+            mkdir -p extraido
+
             while IFS= read -r ZIP; do
               if unzip -Z1 "$ZIP" | grep -qE '(^|/)project\.godot$'; then
-                unzip -oq "$ZIP" -d projeto
+                echo "Extraindo: $ZIP"
+                unzip -oq "$ZIP" -d extraido
+                PROJECT_FILE=$(find extraido -type f \
+                  -name "project.godot" -print -quit)
                 break
               fi
-            done < <(find . -type f -iname '*.zip')
+            done < <(find . -type f -iname "*.zip" \
+              -not -path "./.git/*")
+
           fi
 
-          PROJECT=$(find . -name project.godot \
-            -not -path './.git/*' \
-            -printf '%h\n' | head -n 1 || true)
-
-          if [ -z "$PROJECT" ]; then
-            echo "Projeto Godot não encontrado."
+          if [ -z "$PROJECT_FILE" ]; then
+            echo "ERRO: nenhum project.godot foi encontrado."
             exit 1
           fi
 
-          echo "path=$PROJECT" >> "$GITHUB_OUTPUT"
+          PROJECT_DIR=$(dirname "$PROJECT_FILE")
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-      - name: Instalar Godot 4.3
-        run: |
-          wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
-          unzip -q Godot_v4.3-stable_linux.x86_64.zip
-          chmod +x Godot_v4.3-stable_linux.x86_64
-          sudo mv Godot_v4.3-stable_linux.x86_64 /usr/local/bin/godot
+          echo "Projeto localizado em: $PROJECT_DIR"
 
-      - name: Instalar templates Android
+      - name: Verificar Godot e templates Android
+        shell: bash
         run: |
-          mkdir -p ~/.local/share/godot/export_templates/4.3.stable
-          wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz
-          unzip -q Godot_v4.3-stable_export_templates.tpz -d /tmp/godot_templates
-          cp -r /tmp/godot_templates/templates/* ~/.local/share/godot/export_templates/4.3.stable/
+          set -e
 
-      - name: Configurar chave de depuração
-        run: |
-          mkdir -p ~/.android
-          keytool -genkeypair \
-            -keystore ~/.android/debug.keystore \
-            -storepass android \
-            -alias androiddebugkey \
-            -keypass android \
-            -dname "CN=Android Debug,O=Android,C=US" \
-            -validity 10000 \
-            -keyalg RSA
+          godot --version
 
-      - name: Validar projeto
+          mkdir -p build
+          mkdir -p "$HOME/.local/share/godot/export_templates"
+
+          if [ -d /root/.local/share/godot/export_templates/4.3.stable ]; then
+            cp -a /root/.local/share/godot/export_templates/4.3.stable \
+              "$HOME/.local/share/godot/export_templates/"
+          fi
+
+          if [ ! -d "$HOME/.local/share/godot/export_templates/4.3.stable" ]; then
+            echo "ERRO: templates Godot 4.3 não encontrados."
+            exit 1
+          fi
+
+      - name: Importar e validar projeto
+        shell: bash
         run: |
+          set -e
+
           godot --headless --editor \
-            --path "${{ steps.locate.outputs.path }}" \
+            --path "$PROJECT_DIR" \
             --quit
 
-      - name: Exportar APK
+      - name: Gerar APK Android
+        shell: bash
         run: |
-          godot --headless \
-            --path "${{ steps.locate.outputs.path }}" \
-            --export-debug "Android" \
-            "${{ steps.locate.outputs.path }}/BUFAO_ULTRA.apk"
+          set -e
 
-      - name: Publicar APK
+          mkdir -p "$PROJECT_DIR/build"
+
+          godot --headless \
+            --path "$PROJECT_DIR" \
+            --export-debug "Android" \
+            "$PROJECT_DIR/build/BUFAO_ULTRA.apk"
+
+          if [ ! -s "$PROJECT_DIR/build/BUFAO_ULTRA.apk" ]; then
+            echo "ERRO: APK não foi gerado."
+            exit 1
+          fi
+
+          echo "APK gerado com sucesso."
+
+      - name: Disponibilizar APK
         uses: actions/upload-artifact@v4
         with:
           name: BUFAO-ULTRA-APK
-          path: ${{ steps.locate.outputs.path }}/BUFAO_ULTRA.apk
+          path: ${{ env.PROJECT_DIR }}/build/BUFAO_ULTRA.apk
           if-no-files-found: error
           
