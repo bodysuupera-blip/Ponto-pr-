@@ -53,12 +53,22 @@ jobs:
             exit 1
           fi
 
-          DIR=$(dirname "$FILE")
-          DIR=$(realpath "$DIR")
+          PROJECT_DIR=$(realpath "$(dirname "$FILE")")
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-          echo "PROJECT_DIR=$DIR" >> "$GITHUB_ENV"
+          echo "Projeto encontrado: $PROJECT_DIR"
 
-          echo "Projeto encontrado: $DIR"
+      - name: Verificar arquivos do jogo
+        shell: bash
+        run: |
+          set -e
+
+          test -f "$PROJECT_DIR/project.godot"
+          test -f "$PROJECT_DIR/scripts/main.gd"
+          test -f "$PROJECT_DIR/scenes/main.tscn"
+          test -f "$PROJECT_DIR/export_presets.cfg"
+
+          echo "Arquivos principais encontrados."
 
       - name: Corrigir configuração Android
         shell: bash
@@ -79,7 +89,7 @@ jobs:
             '/^\[rendering\]/a textures/vram_compression/import_etc2_astc=true' \
             "$FILE"
 
-          echo "Configuração Android corrigida."
+          echo "Configuração ETC2/ASTC ativada."
 
       - name: Configurar Android SDK
         shell: bash
@@ -139,7 +149,7 @@ jobs:
             -dname "CN=Android Debug,O=Android,C=US" \
             -noprompt
 
-          echo "Keystore criado."
+          echo "Assinatura de teste criada."
 
       - name: Configurar Editor Godot
         shell: bash
@@ -170,7 +180,7 @@ jobs:
           fi
 
           if [ ! -f "$TEMPLATE/android_debug.apk" ]; then
-            echo "ERRO: template Android do Godot não encontrado."
+            echo "ERRO: template Android não encontrado."
             find /root "$HOME" -name android_debug.apk 2>/dev/null || true
             exit 1
           fi
@@ -181,11 +191,6 @@ jobs:
           set -e
 
           PRESET="$PROJECT_DIR/export_presets.cfg"
-
-          if [ ! -f "$PRESET" ]; then
-            echo "ERRO: export_presets.cfg não encontrado."
-            exit 1
-          fi
 
           if ! grep -q '^\[preset\.0\.options\]' "$PRESET"; then
             echo "ERRO: preset Android não encontrado."
@@ -202,7 +207,7 @@ jobs:
           keystore/debug_password="android"
           EOF
 
-      - name: Importar projeto
+      - name: Validar script do jogo
         shell: bash
         run: |
           set -e
@@ -211,25 +216,24 @@ jobs:
             --path "$PROJECT_DIR" \
             --quit
 
-      - name: Exportar APK Android
+          echo "Importação do projeto concluída."
+
+      - name: Exportar APK
         shell: bash
         run: |
           set -e
 
           APK_DIR="$PROJECT_DIR/build"
-          APK_PATH="$APK_DIR/BUFAO_ULTRA.apk"
-
           mkdir -p "$APK_DIR"
+
           APK_DIR=$(realpath "$APK_DIR")
           APK_PATH="$APK_DIR/BUFAO_ULTRA.apk"
-
-          echo "Pasta de destino: $APK_DIR"
 
           sed -i \
             "s|^export_path=.*|export_path=\"$APK_PATH\"|" \
             "$PROJECT_DIR/export_presets.cfg"
 
-          test -d "$APK_DIR"
+          echo "Exportando para: $APK_PATH"
 
           godot --headless --verbose \
             --path "$PROJECT_DIR" \
@@ -237,11 +241,11 @@ jobs:
             "$APK_PATH"
 
           if [ ! -s "$APK_PATH" ]; then
-            echo "ERRO: APK não foi gerado."
+            echo "ERRO: APK não foi criado."
             exit 1
           fi
 
-          echo "APK GERADO!"
+          echo "APK GERADO COM SUCESSO!"
           ls -lh "$APK_PATH"
 
       - name: Disponibilizar APK
