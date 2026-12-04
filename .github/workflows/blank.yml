@@ -13,10 +13,10 @@ jobs:
     runs-on: ubuntu-22.04
 
     steps:
-      - name: Baixar projeto
+      - name: Baixar repositório
         uses: actions/checkout@v4
 
-      - name: Configurar Node.js
+      - name: Configurar Node
         uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -32,21 +32,46 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
 
+      - name: Localizar projeto Tetris
+        run: |
+          echo "Procurando package.json..."
+          PROJECT_DIR=$(find . -name package.json \
+            -not -path "*/node_modules/*" \
+            -not -path "*/android/*" \
+            -print -quit | xargs -r dirname)
+
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "ERRO: package.json não encontrado."
+            find . -maxdepth 4 -type f | head -100
+            exit 1
+          fi
+
+          echo "Projeto encontrado: $PROJECT_DIR"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
+
       - name: Instalar dependências
-        run: npm install
+        run: |
+          cd "$PROJECT_DIR"
+          npm install
 
       - name: Compilar jogo
-        run: npm run build
+        run: |
+          cd "$PROJECT_DIR"
+          npm run build
 
       - name: Criar projeto Android
-        run: npx cap add android
+        run: |
+          cd "$PROJECT_DIR"
+          npx cap add android
 
       - name: Sincronizar Android
-        run: npx cap sync android
+        run: |
+          cd "$PROJECT_DIR"
+          npx cap sync android
 
       - name: Gerar APK
         run: |
-          cd android
+          cd "$PROJECT_DIR/android"
           chmod +x gradlew
           ./gradlew assembleDebug
 
@@ -54,5 +79,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: TETRIS-MALUCO-3D-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ env.PROJECT_DIR }}/android/app/build/outputs/apk/debug/app-debug.apk
           
