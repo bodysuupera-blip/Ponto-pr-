@@ -1,119 +1,72 @@
 
-name: TETRIS MALUCO 3D - GERAR APK
+name: Tetris Maluco 3D - Android APK
 
 on:
   workflow_dispatch:
   push:
     branches:
       - main
-      - master
 
 jobs:
   build:
-    name: Construir Tetris Maluco 3D
+    name: Gerar APK Android
     runs-on: ubuntu-latest
 
     steps:
-      - name: Baixar repositório
+      - name: Baixar projeto
         uses: actions/checkout@v4
 
-      - name: Localizar e extrair projeto
-        shell: bash
-        run: |
-          set -e
+      - name: Configurar Godot
+        uses: chickensoft-games/setup-godot@v2
+        with:
+          version: 4.3.0
+          use-dotnet: false
 
-          echo "Procurando projeto..."
-
-          mkdir -p "$RUNNER_TEMP/tetris-source"
-
-          # Procurar projeto já extraído
-          PROJECT=""
-
-          while IFS= read -r file; do
-            DIR=$(dirname "$file")
-
-            if [ -f "$DIR/android/gradlew" ]; then
-              PROJECT="$DIR"
-              break
-            fi
-          done < <(find . -type f -name package.json \
-            -not -path './.git/*')
-
-          # Se não encontrar, procurar arquivos ZIP
-          if [ -z "$PROJECT" ]; then
-            echo "Projeto não encontrado. Procurando ZIP..."
-
-            while IFS= read -r ZIP; do
-              DEST="$RUNNER_TEMP/tetris-source/$(basename "$ZIP" .zip)"
-
-              mkdir -p "$DEST"
-              unzip -oq "$ZIP" -d "$DEST"
-
-            done < <(find . -type f -name '*.zip' \
-              -not -path './.git/*')
-
-            while IFS= read -r file; do
-              DIR=$(dirname "$file")
-
-              if [ -f "$DIR/android/gradlew" ]; then
-                PROJECT="$DIR"
-                break
-              fi
-            done < <(find "$RUNNER_TEMP/tetris-source" \
-              -type f -name package.json)
-          fi
-
-          if [ -z "$PROJECT" ]; then
-            echo "ERRO: Projeto Android não encontrado."
-            echo "Arquivos disponíveis:"
-            find . -maxdepth 3 -type f
-            exit 1
-          fi
-
-          echo "Projeto localizado: $PROJECT"
-          echo "PROJECT_DIR=$PROJECT" >> "$GITHUB_ENV"
-
-      - name: Configurar Java 21
-        uses: actions/setup-java@v5
+      - name: Configurar Java
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '17'
 
-      - name: Configurar Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
+      - name: Configurar Android SDK
+        uses: android-actions/setup-android@v3
 
-      - name: Instalar dependências
+      - name: Instalar templates Godot
         run: |
-          cd "$PROJECT_DIR"
-          if [ -f package-lock.json ]; then
-            npm ci
-          else
-            npm install
-          fi
+          wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz -O templates.tpz
+          mkdir -p ~/.local/share/godot/export_templates/4.3.stable
+          unzip -q templates.tpz -d templates
+          cp -r templates/templates/* ~/.local/share/godot/export_templates/4.3.stable/
 
-      - name: Construir jogo
+      - name: Preparar exportação
         run: |
-          cd "$PROJECT_DIR"
-          npm run build
-
-      - name: Sincronizar Android
-        run: |
-          cd "$PROJECT_DIR"
-          npx cap sync android
+          mkdir -p build
+          cat > export_presets.cfg <<'EOF'
+          [preset.0]
+          name="Android"
+          platform="Android"
+          runnable=true
+          dedicated_server=false
+          export_filter="all_resources"
+          include_filter=""
+          exclude_filter=""
+          export_path="build/TetrisMaluco3D.apk"
+          [preset.0.options]
+          package/unique_name="com.tetrismaluco.game"
+          package/name="Tetris Maluco 3D"
+          version/code=1
+          version/name="1.0"
+          architecture/arm64-v8a=true
+          architecture/armeabi-v7a=true
+          EOF
 
       - name: Gerar APK
         run: |
-          cd "$PROJECT_DIR/android"
-          chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          godot --headless --path . --export-debug Android build/TetrisMaluco3D.apk
 
-      - name: Publicar APK
+      - name: Disponibilizar APK
         uses: actions/upload-artifact@v4
         with:
-          name: TETRIS-MALUCO-3D-APK
-          path: ${{ env.PROJECT_DIR }}/android/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 7
+          name: Tetris-Maluco-3D-APK
+          path: build/TetrisMaluco3D.apk
           
