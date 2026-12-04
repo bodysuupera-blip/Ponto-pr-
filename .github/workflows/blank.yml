@@ -10,36 +10,68 @@ on:
 
 jobs:
   build:
-    name: Construir APK Android
+    name: Construir Tetris Maluco 3D
     runs-on: ubuntu-latest
 
     steps:
       - name: Baixar repositório
         uses: actions/checkout@v4
 
-      - name: Localizar projeto
+      - name: Localizar e extrair projeto
         shell: bash
         run: |
           set -e
 
-          if [ -f "projeto/package.json" ]; then
-            DIR="projeto"
-          elif [ -f "package.json" ]; then
-            DIR="."
-          else
-            echo "ERRO: package.json não encontrado."
-            find . -maxdepth 4 -name package.json
+          echo "Procurando projeto..."
+
+          mkdir -p "$RUNNER_TEMP/tetris-source"
+
+          # Procurar projeto já extraído
+          PROJECT=""
+
+          while IFS= read -r file; do
+            DIR=$(dirname "$file")
+
+            if [ -f "$DIR/android/gradlew" ]; then
+              PROJECT="$DIR"
+              break
+            fi
+          done < <(find . -type f -name package.json \
+            -not -path './.git/*')
+
+          # Se não encontrar, procurar arquivos ZIP
+          if [ -z "$PROJECT" ]; then
+            echo "Projeto não encontrado. Procurando ZIP..."
+
+            while IFS= read -r ZIP; do
+              DEST="$RUNNER_TEMP/tetris-source/$(basename "$ZIP" .zip)"
+
+              mkdir -p "$DEST"
+              unzip -oq "$ZIP" -d "$DEST"
+
+            done < <(find . -type f -name '*.zip' \
+              -not -path './.git/*')
+
+            while IFS= read -r file; do
+              DIR=$(dirname "$file")
+
+              if [ -f "$DIR/android/gradlew" ]; then
+                PROJECT="$DIR"
+                break
+              fi
+            done < <(find "$RUNNER_TEMP/tetris-source" \
+              -type f -name package.json)
+          fi
+
+          if [ -z "$PROJECT" ]; then
+            echo "ERRO: Projeto Android não encontrado."
+            echo "Arquivos disponíveis:"
+            find . -maxdepth 3 -type f
             exit 1
           fi
 
-          if [ ! -f "$DIR/android/gradlew" ]; then
-            echo "ERRO: Gradle Android não encontrado em $DIR"
-            find . -maxdepth 5 -name gradlew
-            exit 1
-          fi
-
-          echo "PROJECT_DIR=$DIR" >> "$GITHUB_ENV"
-          echo "Projeto encontrado: $DIR"
+          echo "Projeto localizado: $PROJECT"
+          echo "PROJECT_DIR=$PROJECT" >> "$GITHUB_ENV"
 
       - name: Configurar Java 21
         uses: actions/setup-java@v5
@@ -47,7 +79,7 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Configurar Node.js
+      - name: Configurar Node
         uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -55,24 +87,23 @@ jobs:
       - name: Instalar dependências
         run: |
           cd "$PROJECT_DIR"
-          npm ci
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install
+          fi
 
       - name: Construir jogo
         run: |
           cd "$PROJECT_DIR"
           npm run build
 
-      - name: Sincronizar Capacitor
+      - name: Sincronizar Android
         run: |
           cd "$PROJECT_DIR"
           npx cap sync android
 
-      - name: Verificar Java
-        run: |
-          java -version
-          javac -version
-
-      - name: Gerar APK Android
+      - name: Gerar APK
         run: |
           cd "$PROJECT_DIR/android"
           chmod +x gradlew
