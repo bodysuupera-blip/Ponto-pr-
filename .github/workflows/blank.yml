@@ -4,22 +4,20 @@ name: TETRIS MALUCO 3D - GERAR APK
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
-      - master
+    branches: [main, master]
 
 jobs:
-  build:
+  construir:
     runs-on: ubuntu-22.04
 
     steps:
       - name: Baixar repositório
         uses: actions/checkout@v4
 
-      - name: Configurar Node
+      - name: Configurar Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: '20'
 
       - name: Configurar Java
         uses: actions/setup-java@v4
@@ -32,17 +30,24 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
 
-      - name: Localizar projeto Tetris
+      - name: Extrair projeto ZIP
         run: |
-          echo "Procurando package.json..."
-          PROJECT_DIR=$(find . -name package.json \
+          set -e
+          mkdir -p projeto
+          unzip -o Tetris_Maluco_3D_Projeto_Android.zip -d projeto
+
+          echo "Arquivos extraídos:"
+          find projeto -maxdepth 3 -type f | head -80
+
+      - name: Localizar projeto
+        run: |
+          set -e
+          PROJECT_DIR=$(find projeto -name package.json \
             -not -path "*/node_modules/*" \
-            -not -path "*/android/*" \
             -print -quit | xargs -r dirname)
 
           if [ -z "$PROJECT_DIR" ]; then
-            echo "ERRO: package.json não encontrado."
-            find . -maxdepth 4 -type f | head -100
+            echo "ERRO: package.json não encontrado no ZIP."
             exit 1
           fi
 
@@ -59,7 +64,7 @@ jobs:
           cd "$PROJECT_DIR"
           npm run build
 
-      - name: Criar projeto Android
+      - name: Criar Android
         run: |
           cd "$PROJECT_DIR"
           npx cap add android
@@ -79,5 +84,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: TETRIS-MALUCO-3D-APK
-          path: ${{ env.PROJECT_DIR }}/android/app/build/outputs/apk/debug/app-debug.apk
+          path: projeto/**/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
           
