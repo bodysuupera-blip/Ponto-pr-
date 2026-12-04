@@ -1,5 +1,5 @@
 
-name: BUFÃO ULTRA - Gerar APK Android
+name: TETRIS MALUCO 3D - GERAR APK
 
 on:
   workflow_dispatch:
@@ -8,174 +8,49 @@ on:
       - main
       - master
 
-permissions:
-  contents: read
-
 jobs:
-  construir:
-    runs-on: ubuntu-22.04
-
-    container:
-      image: barichello/godot-ci:4.3
+  build:
+    runs-on: ubuntu-latest
 
     steps:
       - name: Baixar projeto
         uses: actions/checkout@v4
 
-      - name: Localizar projeto Godot
-        shell: bash
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Configurar Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Configurar Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Instalar dependências
+        run: npm install
+
+      - name: Compilar jogo
+        run: npm run build
+
+      - name: Criar projeto Android
+        run: npx cap add android
+
+      - name: Sincronizar Android
+        run: npx cap sync android
+
+      - name: Gerar APK
         run: |
-          set -e
-
-          PROJECT_FILE=$(find "$GITHUB_WORKSPACE" \
-            -type f -name project.godot \
-            -not -path "*/.git/*" -print -quit)
-
-          if [ -z "$PROJECT_FILE" ]; then
-            mkdir -p "$GITHUB_WORKSPACE/extraido"
-
-            while IFS= read -r ZIP; do
-              if unzip -Z1 "$ZIP" | grep -qE '(^|/)project\.godot$'; then
-                unzip -oq "$ZIP" -d "$GITHUB_WORKSPACE/extraido"
-                PROJECT_FILE=$(find "$GITHUB_WORKSPACE/extraido" \
-                  -type f -name project.godot -print -quit)
-                [ -n "$PROJECT_FILE" ] && break
-              fi
-            done < <(find "$GITHUB_WORKSPACE" -type f -iname "*.zip")
-
-          fi
-
-          if [ -z "$PROJECT_FILE" ]; then
-            echo "ERRO: projeto Godot não encontrado."
-            exit 1
-          fi
-
-          PROJECT_DIR=$(realpath "$(dirname "$PROJECT_FILE")")
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-
-          echo "Projeto: $PROJECT_DIR"
-
-      - name: Verificar arquivos
-        shell: bash
-        run: |
-          set -e
-
-          test -f "$PROJECT_DIR/project.godot"
-          test -f "$PROJECT_DIR/scenes/main.tscn"
-          test -f "$PROJECT_DIR/scripts/main.gd"
-          test -f "$PROJECT_DIR/export_presets.cfg"
-
-          echo "Arquivos encontrados."
-
-      - name: Mostrar código próximo da linha 213
-        shell: bash
-        run: |
-          echo "Conferindo scripts/main.gd:"
-          nl -ba "$PROJECT_DIR/scripts/main.gd" | sed -n '195,235p'
-
-      - name: Importar projeto e validar sintaxe
-        shell: bash
-        run: |
-          set -e
-
-          godot --headless --editor \
-            --path "$PROJECT_DIR" \
-            --quit
-
-          echo "Importação concluída."
-
-      - name: Testar cena principal
-        shell: bash
-        run: |
-          set -o pipefail
-
-          godot --headless --verbose \
-            --path "$PROJECT_DIR" \
-            --quit-after 10 \
-            2>&1 | tee "$GITHUB_WORKSPACE/diagnostico.log"
-
-          if grep -Ei \
-            "SCRIPT ERROR|Parse Error|Invalid call|Node not found|Failed to load script" \
-            "$GITHUB_WORKSPACE/diagnostico.log"; then
-            echo "ERRO: corrigir scripts antes de exportar."
-            exit 1
-          fi
-
-          echo "Teste da cena concluído."
-
-      - name: Preparar Android
-        shell: bash
-        run: |
-          set -e
-
-          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-
-          if [ -z "$SDK" ] || [ ! -d "$SDK" ]; then
-            echo "ERRO: Android SDK não encontrado."
-            exit 1
-          fi
-
-          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
-
-          mkdir -p "$PROJECT_DIR/build"
-
-      - name: Configurar assinatura de teste
-        shell: bash
-        run: |
-          set -e
-
-          mkdir -p "$HOME/.android"
-
-          if [ ! -f "$HOME/.android/debug.keystore" ]; then
-            keytool -genkeypair \
-              -keystore "$HOME/.android/debug.keystore" \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US" \
-              -noprompt
-          fi
-
-          sed -i '/^keystore\/debug=/d' "$PROJECT_DIR/export_presets.cfg"
-          sed -i '/^keystore\/debug_user=/d' "$PROJECT_DIR/export_presets.cfg"
-          sed -i '/^keystore\/debug_password=/d' "$PROJECT_DIR/export_presets.cfg"
-
-          cat >> "$PROJECT_DIR/export_presets.cfg" <<EOF
-          keystore/debug="$HOME/.android/debug.keystore"
-          keystore/debug_user="androiddebugkey"
-          keystore/debug_password="android"
-          EOF
-
-      - name: Exportar APK Android
-        shell: bash
-        run: |
-          set -e
-
-          APK_DIR=$(realpath "$PROJECT_DIR/build")
-          APK_PATH="$APK_DIR/BUFAO_ULTRA.apk"
-
-          sed -i \
-            "s|^export_path=.*|export_path=\"$APK_PATH\"|" \
-            "$PROJECT_DIR/export_presets.cfg"
-
-          godot --headless --verbose \
-            --path "$PROJECT_DIR" \
-            --export-debug "Android" \
-            "$APK_PATH"
-
-          test -s "$APK_PATH"
-
-          echo "APK GERADO:"
-          ls -lh "$APK_PATH"
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
 
       - name: Disponibilizar APK
         uses: actions/upload-artifact@v4
         with:
-          name: BUFAO-ULTRA-APK
-          path: ${{ env.PROJECT_DIR }}/build/BUFAO_ULTRA.apk
-          if-no-files-found: error
+          name: TETRIS-MALUCO-3D-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
           
