@@ -14,36 +14,43 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Baixar código do repositório
+      - name: Baixar repositório
         uses: actions/checkout@v4
-
-      - name: Configurar Java 21
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-          cache: gradle
-
-      - name: Configurar Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: projeto/package-lock.json
 
       - name: Localizar projeto
         shell: bash
         run: |
           set -e
-          if [ -d "projeto/android" ]; then
-            echo "PROJECT_DIR=projeto" >> "$GITHUB_ENV"
-          elif [ -d "android" ]; then
-            echo "PROJECT_DIR=." >> "$GITHUB_ENV"
+
+          if [ -f "projeto/package.json" ]; then
+            DIR="projeto"
+          elif [ -f "package.json" ]; then
+            DIR="."
           else
-            echo "ERRO: Pasta Android não encontrada."
-            find . -maxdepth 4 -name settings.gradle -o -name settings.gradle.kts
+            echo "ERRO: package.json não encontrado."
+            find . -maxdepth 4 -name package.json
             exit 1
           fi
+
+          if [ ! -f "$DIR/android/gradlew" ]; then
+            echo "ERRO: Gradle Android não encontrado em $DIR"
+            find . -maxdepth 5 -name gradlew
+            exit 1
+          fi
+
+          echo "PROJECT_DIR=$DIR" >> "$GITHUB_ENV"
+          echo "Projeto encontrado: $DIR"
+
+      - name: Configurar Java 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
 
       - name: Instalar dependências
         run: |
@@ -60,18 +67,18 @@ jobs:
           cd "$PROJECT_DIR"
           npx cap sync android
 
-      - name: Verificar versão Java
+      - name: Verificar Java
         run: |
           java -version
           javac -version
 
-      - name: Gerar APK
+      - name: Gerar APK Android
         run: |
           cd "$PROJECT_DIR/android"
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
 
-      - name: Disponibilizar APK
+      - name: Publicar APK
         uses: actions/upload-artifact@v4
         with:
           name: TETRIS-MALUCO-3D-APK
