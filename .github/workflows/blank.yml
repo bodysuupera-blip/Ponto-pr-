@@ -9,14 +9,18 @@ on:
 
 jobs:
   build:
-    name: Gerar APK Android
+    name: Compilar Tetris Maluco 3D
     runs-on: ubuntu-latest
+
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
 
     steps:
       - name: Baixar projeto
         uses: actions/checkout@v4
 
-      - name: Configurar Godot 4.3
+      - name: Instalar Godot 4.3
         uses: chickensoft-games/setup-godot@v2
         with:
           version: 4.3.0
@@ -33,14 +37,20 @@ jobs:
 
       - name: Instalar componentes Android
         run: |
-          sdkmanager --licenses
-          sdkmanager \
+          sdkmanager --sdk_root="$ANDROID_HOME" --licenses
+          sdkmanager --sdk_root="$ANDROID_HOME" \
             "platform-tools" \
             "platforms;android-34" \
             "build-tools;34.0.0" \
             "cmdline-tools;latest" \
             "ndk;23.2.8568313" \
             "cmake;3.10.2.4988404"
+
+      - name: Remover configurações inválidas
+        run: |
+          rm -f ~/.config/godot/editor_settings-4.3.tres
+          rm -f ~/.config/godot/editor_settings-4.tres
+          mkdir -p ~/.config/godot
 
       - name: Instalar templates Godot
         run: |
@@ -49,22 +59,10 @@ jobs:
           unzip -q templates.tpz -d templates
           cp -r templates/templates/* ~/.local/share/godot/export_templates/4.3.stable/
 
-      - name: Inicializar editor Godot
+      - name: Inicializar editor
         run: |
           chmod -R u+rwX .
-          mkdir -p .godot/editor
           godot --headless --editor --path . --quit
-
-      - name: Configurar caminhos Android
-        run: |
-          mkdir -p ~/.config/godot
-          cat > ~/.config/godot/editor_settings-4.3.tres <<EOF
-          [gd_resource type="EditorSettings" format=3]
-
-          [resource]
-          export/android/java_sdk_path = "${JAVA_HOME}"
-          export/android/android_sdk_path = "${ANDROID_HOME}"
-          EOF
 
       - name: Criar preset Android
         run: |
@@ -87,12 +85,19 @@ jobs:
           architectures/arm64-v8a=true
           EOF
 
-      - name: Compilar APK
+      - name: Preparar pasta
+        run: mkdir -p build
+
+      - name: Exportar APK
         run: |
-          mkdir -p build
           godot --headless --path . --export-debug Android build/TetrisMaluco3D.apk
 
-      - name: Publicar APK
+      - name: Verificar APK
+        run: |
+          test -s build/TetrisMaluco3D.apk
+          ls -lh build/TetrisMaluco3D.apk
+
+      - name: Disponibilizar APK
         uses: actions/upload-artifact@v4
         with:
           name: Tetris-Maluco-3D-APK
