@@ -4,86 +4,78 @@ name: TETRIS MALUCO 3D - GERAR APK
 on:
   workflow_dispatch:
   push:
-    branches: [main, master]
+    branches:
+      - main
+      - master
 
 jobs:
-  construir:
-    runs-on: ubuntu-22.04
+  build:
+    name: Construir APK Android
+    runs-on: ubuntu-latest
 
     steps:
-      - name: Baixar repositório
+      - name: Baixar código do repositório
         uses: actions/checkout@v4
+
+      - name: Configurar Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
 
       - name: Configurar Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
-
-      - name: Configurar Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Configurar Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
-
-      - name: Extrair projeto ZIP
-        run: |
-          set -e
-          mkdir -p projeto
-          unzip -o Tetris_Maluco_3D_Projeto_Android.zip -d projeto
-
-          echo "Arquivos extraídos:"
-          find projeto -maxdepth 3 -type f | head -80
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: projeto/package-lock.json
 
       - name: Localizar projeto
+        shell: bash
         run: |
           set -e
-          PROJECT_DIR=$(find projeto -name package.json \
-            -not -path "*/node_modules/*" \
-            -print -quit | xargs -r dirname)
-
-          if [ -z "$PROJECT_DIR" ]; then
-            echo "ERRO: package.json não encontrado no ZIP."
+          if [ -d "projeto/android" ]; then
+            echo "PROJECT_DIR=projeto" >> "$GITHUB_ENV"
+          elif [ -d "android" ]; then
+            echo "PROJECT_DIR=." >> "$GITHUB_ENV"
+          else
+            echo "ERRO: Pasta Android não encontrada."
+            find . -maxdepth 4 -name settings.gradle -o -name settings.gradle.kts
             exit 1
           fi
-
-          echo "Projeto encontrado: $PROJECT_DIR"
-          echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
 
       - name: Instalar dependências
         run: |
           cd "$PROJECT_DIR"
-          npm install
+          npm ci
 
-      - name: Compilar jogo
+      - name: Construir jogo
         run: |
           cd "$PROJECT_DIR"
           npm run build
 
-      - name: Criar Android
-        run: |
-          cd "$PROJECT_DIR"
-          npx cap add android
-
-      - name: Sincronizar Android
+      - name: Sincronizar Capacitor
         run: |
           cd "$PROJECT_DIR"
           npx cap sync android
+
+      - name: Verificar versão Java
+        run: |
+          java -version
+          javac -version
 
       - name: Gerar APK
         run: |
           cd "$PROJECT_DIR/android"
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --no-daemon
 
       - name: Disponibilizar APK
         uses: actions/upload-artifact@v4
         with:
           name: TETRIS-MALUCO-3D-APK
-          path: projeto/**/android/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ env.PROJECT_DIR }}/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+          retention-days: 7
           
