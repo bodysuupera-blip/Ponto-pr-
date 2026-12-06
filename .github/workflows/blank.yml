@@ -23,33 +23,38 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Localizar projeto Android
+        run: |
+          echo "Procurando arquivos do projeto..."
+          find . -name settings.gradle -o -name settings.gradle.kts
+
+          PROJECT_DIR=$(find . -name settings.gradle -o -name settings.gradle.kts | head -n 1 | xargs dirname)
+
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "ERRO: settings.gradle não encontrado."
+            echo "Arquivos disponíveis:"
+            find . -maxdepth 4 -type f | head -200
+            exit 1
+          fi
+
+          echo "Projeto encontrado em: $PROJECT_DIR"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
+
       - name: Configurar Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Verificar arquivos do projeto
-        run: |
-          echo "Verificando estrutura..."
-          test -f settings.gradle
-          test -f build.gradle
-          test -f gradle.properties
-          test -f app/build.gradle
-          test -f app/src/main/AndroidManifest.xml
-          test -f app/src/main/assets/index.html
-          echo "Projeto encontrado!"
-
-      - name: Limpar projeto
-        run: gradle clean
-
       - name: Compilar APK
-        run: gradle assembleDebug --stacktrace
+        run: |
+          cd "$PROJECT_DIR"
+          gradle clean assembleDebug --stacktrace
 
       - name: Publicar APK
         uses: actions/upload-artifact@v4
         with:
           name: TRETIS-MALUCO-3-COSMICO-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
           
