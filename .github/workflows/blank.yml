@@ -10,37 +10,38 @@ on:
 
 jobs:
   build:
-    name: Gerar APK Android
     runs-on: ubuntu-latest
 
     steps:
       - name: Baixar projeto
         uses: actions/checkout@v4
 
-      - name: Configurar Java 17
+      - name: Configurar Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Localizar projeto Android
+      - name: Verificar arquivos
         run: |
-          echo "Procurando arquivos do projeto..."
-          find . -name settings.gradle -o -name settings.gradle.kts
+          echo "ARQUIVOS DO REPOSITORIO:"
+          find . -maxdepth 5 -type f | sort | head -250
 
-          PROJECT_DIR=$(find . -name settings.gradle -o -name settings.gradle.kts | head -n 1 | xargs dirname)
+      - name: Localizar projeto
+        run: |
+          PROJECT_FILE=$(find . -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)
 
-          if [ -z "$PROJECT_DIR" ]; then
-            echo "ERRO: settings.gradle não encontrado."
-            echo "Arquivos disponíveis:"
-            find . -maxdepth 4 -type f | head -200
+          if [ -z "$PROJECT_FILE" ]; then
+            echo "ERRO: settings.gradle não foi encontrado."
+            echo "O ZIP pode não ter sido extraído corretamente."
             exit 1
           fi
 
-          echo "Projeto encontrado em: $PROJECT_DIR"
-          echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
+          PROJECT_DIR=$(dirname "$PROJECT_FILE")
+          echo "Projeto localizado: $PROJECT_DIR"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-      - name: Configurar Gradle 8.9
+      - name: Configurar Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
