@@ -10,11 +10,10 @@ on:
 
 jobs:
   build:
-    name: Compilar TRETIS MALUCO
     runs-on: ubuntu-latest
 
     steps:
-      - name: Baixar código
+      - name: Baixar repositorio
         uses: actions/checkout@v4
 
       - name: Configurar Java 17
@@ -23,21 +22,28 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Configurar Gradle 8.9
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
+      - name: Extrair projeto Android
+        run: |
+          if [ -f TRETIS_MALUCO_ANDROID_GITHUB.zip ]; then
+            unzip -o TRETIS_MALUCO_ANDROID_GITHUB.zip -d projeto
+            cp -a projeto/. .
+          fi
 
-      - name: Verificar projeto
+      - name: Verificar estrutura
         run: |
           ls -la
           test -f settings.gradle
           test -f app/build.gradle
 
-      - name: Gerar APK
+      - name: Configurar Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Compilar APK
         run: gradle assembleDebug
 
-      - name: Salvar APK
+      - name: Publicar APK
         uses: actions/upload-artifact@v4
         with:
           name: TRETIS-MALUCO-APK
