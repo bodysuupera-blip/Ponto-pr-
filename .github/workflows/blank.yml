@@ -10,52 +10,46 @@ on:
 
 jobs:
   build:
+    name: Gerar APK Android
     runs-on: ubuntu-latest
 
     steps:
       - name: Baixar projeto
         uses: actions/checkout@v4
 
-      - name: Configurar Java
+      - name: Configurar Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Verificar arquivos
-        run: |
-          echo "ARQUIVOS DO REPOSITORIO:"
-          find . -maxdepth 5 -type f | sort | head -250
-
-      - name: Localizar projeto
-        run: |
-          PROJECT_FILE=$(find . -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)
-
-          if [ -z "$PROJECT_FILE" ]; then
-            echo "ERRO: settings.gradle não foi encontrado."
-            echo "O ZIP pode não ter sido extraído corretamente."
-            exit 1
-          fi
-
-          PROJECT_DIR=$(dirname "$PROJECT_FILE")
-          echo "Projeto localizado: $PROJECT_DIR"
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-
-      - name: Configurar Gradle
+      - name: Configurar Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Compilar APK
+      - name: Verificar arquivos do projeto
         run: |
-          cd "$PROJECT_DIR"
-          gradle clean assembleDebug --stacktrace
+          echo "Verificando estrutura..."
+          test -f settings.gradle
+          test -f build.gradle
+          test -f gradle.properties
+          test -f app/build.gradle
+          test -f app/src/main/AndroidManifest.xml
+          test -f app/src/main/assets/index.html
+          echo "Projeto encontrado!"
+
+      - name: Limpar projeto
+        run: gradle clean
+
+      - name: Compilar APK
+        run: gradle assembleDebug --stacktrace
 
       - name: Publicar APK
         uses: actions/upload-artifact@v4
         with:
           name: TRETIS-MALUCO-3-COSMICO-APK
-          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
           
