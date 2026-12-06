@@ -1,5 +1,5 @@
 
-name: TRETIS MALUCO V2.0 - GERAR APK
+name: TRETIS MALUCO 3.0 - CAOS COSMICO APK
 
 on:
   workflow_dispatch:
@@ -10,7 +10,7 @@ on:
 
 jobs:
   build:
-    name: Compilar TRETIS MALUCO V2
+    name: Gerar APK Android
     runs-on: ubuntu-latest
 
     steps:
@@ -23,36 +23,32 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Extrair projeto ZIP
-        run: |
-          if [ -f TRETIS_MALUCO_V2_GITHUB.zip ]; then
-            unzip -o TRETIS_MALUCO_V2_GITHUB.zip -d projeto
-            cp -a projeto/. .
-          fi
-
-      - name: Verificar arquivos
-        run: |
-          ls -la
-          test -f settings.gradle
-          test -f build.gradle
-          test -f app/build.gradle
-          test -f app/src/main/AndroidManifest.xml
-
       - name: Configurar Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
+      - name: Verificar arquivos do projeto
+        run: |
+          echo "Verificando estrutura..."
+          test -f settings.gradle
+          test -f build.gradle
+          test -f gradle.properties
+          test -f app/build.gradle
+          test -f app/src/main/AndroidManifest.xml
+          test -f app/src/main/assets/index.html
+          echo "Projeto encontrado!"
+
       - name: Limpar projeto
         run: gradle clean
 
-      - name: Gerar APK
-        run: gradle assembleDebug
+      - name: Compilar APK
+        run: gradle assembleDebug --stacktrace
 
       - name: Publicar APK
         uses: actions/upload-artifact@v4
         with:
-          name: TRETIS-MALUCO-V2-APK
+          name: TRETIS-MALUCO-3-COSMICO-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
